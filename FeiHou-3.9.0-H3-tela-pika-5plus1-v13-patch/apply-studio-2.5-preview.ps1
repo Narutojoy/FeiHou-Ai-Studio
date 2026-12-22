@@ -80,8 +80,6 @@ $backupPath = "$serverPath.pre-v13.bak"
 if (-not (Test-Path $backupPath)) {
     Copy-Item $serverPath $backupPath
 }
-$updated = $text.Replace($oldSignature, $newSignature).
-    Replace($oldHeader, $newHeader).
-    Replace($oldRoute, $newRoute)
+$updated = $text.Replace($oldSignature, $newSignature).Replace($oldHeader, $newHeader).Replace($oldRoute, $newRoute)
 [System.IO.File]::WriteAllText($serverPath, $updated, [System.Text.UTF8Encoding]::new($false))
 Write-Host "已更新 Studio 2.5 webui/server.py。原文件备份：$backupPath"
