@@ -7719,35 +7719,6 @@ function transplantRemixH3Media(oldNodeEl, newNodeEl){
         requestAnimationFrame(() => restoreMediaPlaybackState(video, state));
     }
 }
-function bindTelaPreviewDiagnostics(root){
-    root?.querySelectorAll?.('[data-tela-preview-diagnostic="1"]').forEach(panel => {
-        const nodeEl = panel.closest('.image-node');
-        const media = nodeEl?.querySelector('.remix-h3-preview-stage .remix-h3-live-frame, .remix-h3-live-frame');
-        const stateEl = panel.querySelector('[data-tela-diag-state]');
-        const nodeInfoEl = panel.querySelector('[data-tela-diag-node]');
-        const urlEl = panel.querySelector('[data-tela-diag-url]');
-        const flag = panel.dataset.telaPreviewFlag === '1';
-        const job = panel.dataset.telaPreviewJob || '(无 job id)';
-        const url = panel.dataset.telaPreviewUrl || '(无 preview_url)';
-        if(nodeInfoEl) nodeInfoEl.textContent = `node=${nodeEl?.dataset.id || '?'} · telaCanvasPreview=${flag} · job=${job}`;
-        if(urlEl) urlEl.textContent = `preview_url=${url}`;
-        const update = () => {
-            if(!stateEl) return;
-            if(!media){ stateEl.textContent = 'DOM媒体元素：NONE（当前预览节点没有 IMG/VIDEO）'; return; }
-            if(media.tagName === 'VIDEO'){
-                const err = media.error ? ` error=${media.error.code}(${media.error.message || 'media error'})` : '';
-                stateEl.textContent = `DOM=VIDEO · readyState=${media.readyState} · networkState=${media.networkState} · paused=${media.paused} · size=${media.videoWidth}x${media.videoHeight}${err}`;
-            }else if(media.tagName === 'IMG'){
-                stateEl.textContent = `DOM=IMG · complete=${media.complete} · naturalSize=${media.naturalWidth}x${media.naturalHeight} · currentSrc=${media.currentSrc || '(empty)'}`;
-            }else stateEl.textContent = `DOM=${media.tagName}`;
-        };
-        if(panel._telaDiagMedia !== media){
-            panel._telaDiagMedia = media || null;
-            if(media) ['load','loadedmetadata','loadeddata','canplay','error','stalled','emptied'].forEach(eventName => media.addEventListener(eventName, update));
-        }
-        update();
-    });
-}
 function transplantSmartMediaElements(oldNodeEl, newNodeEl){
     transplantRemixH3Media(oldNodeEl, newNodeEl);
     const oldStage = oldNodeEl?.querySelector?.('[data-minimax-player-stage]');
@@ -9356,7 +9327,6 @@ function smartRemixEasyH3BodyHtml(node){
         ? `<div class="remix-h3-preview-progress" aria-label="采样进度"><div class="remix-h3-preview-progress-fill${hasProgress ? '' : ' is-indeterminate'}" style="width:${hasProgress ? progressPercent : 34}%"></div></div><span class="remix-h3-preview-progress-label">${escapeHtml(progressLabel)}</span>`
         : '';
     const runErrorHtml = !node.running && node.runError?.message ? smartRunErrorHtml(node, {strip:Boolean(result)}) : '';
-    const telaPreviewDiag = node.running ? `<div class="tela-preview-diagnostic" data-tela-preview-diagnostic="1" data-tela-preview-flag="${node.telaCanvasPreview ? '1' : '0'}" data-tela-preview-job="${escapeAttr(node.remixProgressJobId || '')}" data-tela-preview-url="${escapeAttr(node.remixPreviewUrl || '')}" style="margin-top:6px;padding:6px 8px;border:1px solid #d69b45;border-radius:6px;background:rgba(30,24,15,.94);color:#ffdca6;font:11px/1.45 monospace;overflow-wrap:anywhere"><b>H3 预览诊断 v1</b><div data-tela-diag-state>等待检测媒体元素…</div><div data-tela-diag-node></div><div data-tela-diag-url></div></div>` : '';
     const preview = node.running ? `<div class="remix-h3-preview-loading${node.remixPreviewUrl || animFrames.length ? ' has-frame' : ''}">${liveFrame}${previewProgress}</div>` : runErrorHtml && !result ? runErrorHtml : runErrorHtml ? `<div class="minimax-player-content" data-remix-media-key="${escapeAttr(`result:${result.url}`)}">${smartMinimaxPlayerHtml(seg)}</div>${runErrorHtml}` : result ? `<div class="minimax-player-content" data-remix-media-key="${escapeAttr(`result:${result.url}`)}">${smartMinimaxPlayerHtml(seg)}</div>` : '<div class="remix-h3-preview-empty"><i data-lucide="clapperboard"></i><span>运行后显示采样结果</span></div>';
     const paramField = (label, content) => `<label><span>${label}</span>${content}</label>`;
     const stopControl = node.running ? `<button class="smart-cancel-task remix-h3-stop" type="button" data-cancel-wait="${escapeAttr(node.id)}" title="停止运行">■ 取消</button>` : '';
@@ -9366,7 +9336,7 @@ function smartRemixEasyH3BodyHtml(node){
         <label class="remix-h3-prompt"><span><i data-lucide="text-cursor-input"></i>提示词</span><textarea data-minimax-prompt="1" data-remix-linked-prompt="${escapeAttr(linkedPrompt)}" style="height:${Math.max(52, Number(node.remixPromptHeight) || 52)}px" placeholder="输入提示词，或连接文本节点">${escapeHtml(promptValue)}</textarea><div class="remix-h3-prompt-resize" data-remix-prompt-resize="1" title="拖动调整提示词高度"><span></span></div></label>
         ${remixH3GridHtml(node, isTurbo, select, paramField, resolutionOptions, ratioOptions)}
         ${remixH3TogglesHtml(node, isTurbo, select, paramField)}
-        <button class="remix-h3-run${node.running ? ' is-running' : ''}" type="button" data-minimax-run="${escapeAttr(node.id)}" ${node.running ? 'disabled' : ''}><i data-lucide="${node.running ? 'loader-2' : 'sparkles'}"></i><span>${node.running ? '正在运行' : `运行 ${nodeTitle}`}</span></button></div><aside class="remix-h3-side"><section class="remix-h3-preview"><div class="remix-h3-side-title"><b>采样预览</b><small>${result ? '最近一次结果' : node.running ? '正在运行' : '等待运行'}</small></div><div class="remix-h3-preview-stage">${preview}${stopControl}</div>${telaPreviewDiag}</section></aside></div>
+        <button class="remix-h3-run${node.running ? ' is-running' : ''}" type="button" data-minimax-run="${escapeAttr(node.id)}" ${node.running ? 'disabled' : ''}><i data-lucide="${node.running ? 'loader-2' : 'sparkles'}"></i><span>${node.running ? '正在运行' : `运行 ${nodeTitle}`}</span></button></div><aside class="remix-h3-side"><section class="remix-h3-preview"><div class="remix-h3-side-title"><b>采样预览</b><small>${result ? '最近一次结果' : node.running ? '正在运行' : '等待运行'}</small></div><div class="remix-h3-preview-stage">${preview}${stopControl}</div></section></aside></div>
     </div>`;
 }
 // Node dropdowns use the same look as the image node's model picker
@@ -10258,7 +10228,6 @@ function render(){
     renderMinimap();
     if(window.lucide) lucide.createIcons();
     bindSmartPreviewImageFallbacks(world);
-    bindTelaPreviewDiagnostics(world);
     syncSmartSelectedImageResolution(world);
     measureSmartNodeImages();
     refreshRunTimerPills();
