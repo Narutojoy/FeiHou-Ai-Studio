@@ -36,9 +36,9 @@
    ```powershell
    $Studio = "你的 H3-tela Studio 2.5 安装目录"
    $Patch = "studio-2.5-preview-bridge.patch 的完整路径"
-   git -C $Studio apply --check $Patch
+   git -C $Studio apply --ignore-space-change --check $Patch
    if ($LASTEXITCODE -ne 0) { throw "Studio 2.5 补丁不匹配，停止操作" }
-   git -C $Studio apply $Patch
+   git -C $Studio apply --ignore-space-change $Patch
    ```
    补丁只改 `webui/server.py`；如果检查不通过，停止，不要强行覆盖。
 4. 重新启动 Studio 2.5，在设置中启用采样预览；确认仍然是原来的 Tela 0.5.25。
