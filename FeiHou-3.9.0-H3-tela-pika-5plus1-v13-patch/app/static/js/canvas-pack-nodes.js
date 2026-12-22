@@ -1019,9 +1019,9 @@ function splitSubshotGroups(text,subjects){
     if(!text.trim())return [];
     const body=extractPromptSection(text,'detailed_description');
     if(!body)return [];
-    const blocks=body.split(/(?=\\[Shot\\s*\\d+\\])/i).map(b=>b.trim()).filter(b=>/^\\[Shot\\s*\\d+\\]/i.test(b));
+    const blocks=body.split(/(?=\[Shot\s*\d+\])/i).map(b=>b.trim()).filter(b=>/^\[Shot\s*\d+\]/i.test(b));
     return blocks.map(block=>{
-        const m=block.match(/^\\[Shot\\s*(\\d+)\\]/i);
+        const m=block.match(/^\[Shot\s*(\d+)\]/i);
         return {shot:Number(m?.[1]||0),moments:splitShotMoments(block,subjects)};
     }).filter(group=>group.moments.length);
 }
