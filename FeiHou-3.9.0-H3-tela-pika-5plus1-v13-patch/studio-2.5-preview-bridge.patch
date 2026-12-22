@@ -31,7 +31,7 @@ diff --git a/webui/server.py b/webui/server.py
 +                    except OSError:
 +                        pass
 +        self.send_header("Content-Type", content_type)
-@@ -3953,1 +3977,2 @@
+@@ -3952,2 +3976,3 @@
 -            return self.job_preview(q.get("id", [""])[0], q.get("have", [""])[0])
 +            return self.job_preview(q.get("id", [""])[0], q.get("have", [""])[0],
 +                                    q.get("format", [""])[0].lower() == "png")
