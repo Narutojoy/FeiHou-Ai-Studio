@@ -1,0 +1,64 @@
+name: Validate FeiHou H3-tela v13 preview bridge
+
+on:
+  push:
+    branches:
+      - feature/tela-live-preview-v13
+    paths:
+      - "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch/**"
+      - ".github/workflows/validate-tela-v13.yml"
+  pull_request:
+    paths:
+      - "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch/**"
+      - ".github/workflows/validate-tela-v13.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout FeiHou patch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check Python syntax
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m py_compile "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch/app/durable_generation.py"
+
+      - name: Check canvas JavaScript syntax
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $root = "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch/app/static/js"
+          node --check (Join-Path $root "canvas-pack-nodes.js")
+          node --check (Join-Path $root "smart-canvas.js")
+          node --check (Join-Path $root "tela-preview-bridge.js")
+
+      - name: Verify durable preview bridge wiring
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $html = Get-Content "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch/app/static/smart-canvas.html" -Raw
+          $durable = $html.IndexOf("durable-canvas.js")
+          $bridge = $html.IndexOf("tela-preview-bridge.js")
+          if ($durable -lt 0 -or $bridge -lt 0 -or $bridge -le $durable) {
+            throw "Tela preview bridge must load after durable-canvas.js"
+          }
+          $js = Get-Content "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch/app/static/js/tela-preview-bridge.js" -Raw
+          if ($js -notmatch "tela_preview_seq" -or $js -notmatch "telaCanvasPreview") {
+            throw "Tela durable-job marker bridge is incomplete"
+          }
