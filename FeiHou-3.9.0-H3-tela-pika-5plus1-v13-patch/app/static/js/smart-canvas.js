@@ -7683,6 +7683,10 @@ function transplantRemixH3Media(oldNodeEl, newNodeEl){
     const oldKey = oldMedia.dataset.remixMediaKey || '';
     const newKey = newMedia.dataset.remixMediaKey || '';
     if(oldKey !== newKey) return;
+    // A live preview can transition from the legacy IMG placeholder to a native
+    // Tela VIDEO without changing its job key. Never transplant across element
+    // types: doing so replaces the new VIDEO with the stale broken IMG.
+    if(oldMedia.tagName !== newMedia.tagName) return;
     if(oldMedia.tagName === 'IMG' && newMedia.tagName === 'IMG'){
         // Same live preview: keep the element, only move to the newer frame.
         // The animator owns src for animated previews.
