@@ -12,12 +12,13 @@
 
 ## 需要同时更新
 
-- H3-tela Studio：使用 `Narutojoy/H3-tela-Studio` 的 `integration/official-2.5-mobile-multipath-latent` 分支（PR #6）中的 `webui/server.py`。该分支以官方 Studio 2.5 为基线。
+- H3-tela Studio：在你现有的 Studio 2.5 安装目录中，仅应用本补丁附带的 `studio-2.5-preview-bridge.patch`。不要替换整个 `webui/server.py`，也不要下载或覆盖整个 Studio 包。
 - FeiHou：将本目录文件覆盖到 FeiHou 3.9.0 对应路径。
 
 本目录是 v12 的增量补丁，只包含本版新增/修改文件：
 - `app/durable_generation.py`
 - `app/static/js/canvas-pack-nodes.js`
+- `studio-2.5-preview-bridge.patch`（只修改 Studio 2.5 的预览适配层）
 
 ## 注意
 
@@ -31,6 +32,7 @@
 
 1. 先备份现有 FeiHou 文件。
 2. 确认已经应用 v12 补丁；v13 是 v12 的增量补丁，不是完整替代包。
-3. 确认 Studio 2.5 正在运行，并已启用采样预览；不要替换 Studio 自带的 Tela 0.5.25。
-4. 将本目录两个 app 文件覆盖到 FeiHou 3.9.0 安装目录。
-5. 强制刷新花果山画布页面；新建或重新生成一个 H3-tela 分镜任务即可测试采样预览。
+3. 先关闭 Studio。在 Studio 安装目录执行：`git apply <studio-2.5-preview-bridge.patch 的完整路径>`。补丁只改 `webui/server.py`；如果提示上下文不匹配，停止，不要强行覆盖。
+4. 重新启动 Studio 2.5，在设置中启用采样预览；确认仍然是原来的 Tela 0.5.25。
+5. 将本目录两个 `app` 文件覆盖到 FeiHou 3.9.0 对应目录。
+6. 强制刷新花果山画布页面；新建或重新生成一个 H3-tela 视频分镜任务即可测试采样预览。
