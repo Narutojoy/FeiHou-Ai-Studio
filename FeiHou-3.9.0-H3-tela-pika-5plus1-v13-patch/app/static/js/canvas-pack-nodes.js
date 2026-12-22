@@ -1974,7 +1974,7 @@ document.addEventListener('keydown',e=>{if(e.target===openSelect&&['Escape','Ent
 function stashMedia(){
     const stash=new Map();
     document.querySelectorAll('.pk img[src]').forEach(img=>{if(!img.complete||!img.naturalWidth)return;const k='img:'+img.getAttribute('src');if(!stash.has(k))stash.set(k,[]);stash.get(k).push(img);});
-    document.querySelectorAll('.pk video[src]').forEach(video=>{if(video.readyState<2)return;const k='video:'+video.getAttribute('src');if(!stash.has(k))stash.set(k,[]);stash.get(k).push(video);});
+    document.querySelectorAll('.pk video[src]').forEach(video=>{const k='video:'+video.getAttribute('src');if(!stash.has(k))stash.set(k,[]);stash.get(k).push(video);});
     return stash;
 }
 function reuseMedia(stash){
