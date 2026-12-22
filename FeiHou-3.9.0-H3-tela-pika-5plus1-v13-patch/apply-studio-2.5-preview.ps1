@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 $serverPath = Join-Path $StudioRoot "webui\server.py"
 if (-not (Test-Path $serverPath -PathType Leaf)) {
-    throw "找不到 Studio 后端文件：$serverPath"
+    throw "Studio backend file not found: $serverPath"
 }
 
 $text = [System.IO.File]::ReadAllText($serverPath, [System.Text.Encoding]::UTF8)
@@ -16,7 +16,7 @@ $newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
 $oldSignature = '    def job_preview(self, jid, have):'
 $newSignature = '    def job_preview(self, jid, have, as_png=False):'
 $oldHeader = '        self.send_header("Content-Type", "video/mp4")'
-$newHeader = @(
+$newHeaderLines = @(
     '        content_type = "video/mp4"'
     '        if as_png:'
     '            temp_path = None'
@@ -30,11 +30,11 @@ $newHeader = @(
     '                     "-vcodec", "png", "pipe:1"],'
     '                    capture_output=True, timeout=15, creationflags=NOFLAGS)'
     '                if converted.returncode != 0 or not converted.stdout:'
-    '                    return self.send_json({"ok": False, "error": "采样预览转 PNG 失败"}, 502)'
+    '                    return self.send_json({"ok": False, "error": "preview PNG conversion failed"}, 502)'
     '                data = converted.stdout'
     '                content_type = "image/png"'
     '            except Exception as e:'
-    '                return self.send_json({"ok": False, "error": "采样预览转 PNG 失败：" + str(e)[:160]}, 502)'
+    '                return self.send_json({"ok": False, "error": "preview PNG conversion failed: " + str(e)[:160]}, 502)'
     '            finally:'
     '                if temp_path:'
     '                    try:'
@@ -42,44 +42,38 @@ $newHeader = @(
     '                    except OSError:'
     '                        pass'
     '        self.send_header("Content-Type", content_type)'
-) -join $newline
+)
+$newHeader = [string]::Join($newline, $newHeaderLines)
 
 $oldRoute = '            return self.job_preview(q.get("id", [""])[0], q.get("have", [""])[0])'
-$newRoute = @(
+$newRouteLines = @(
     '            return self.job_preview(q.get("id", [""])[0], q.get("have", [""])[0],'
     '                                    q.get("format", [""])[0].lower() == "png")'
-) -join $newline
+)
+$newRoute = [string]::Join($newline, $newRouteLines)
 
 $alreadyApplied = $text.Contains($newSignature) -and
     $text.Contains('self.send_header("Content-Type", content_type)') -and
     $text.Contains('q.get("format", [""])[0].lower() == "png"')
 if ($alreadyApplied) {
-    Write-Host "Studio 2.5 预览适配已经应用，无需重复修改。"
+    Write-Output "Studio preview adapter is already applied."
     exit 0
 }
 
-if (-not $text.Contains($oldSignature)) {
-    throw "Studio 2.5 的 job_preview 函数签名与预期不符；未修改文件。"
-}
-if (-not $text.Contains($oldHeader)) {
-    throw "找不到 Studio 2.5 原始 MP4 Content-Type 行；未修改文件。"
-}
-if (-not $text.Contains($oldRoute)) {
-    throw "找不到 Studio 2.5 原始 /api/preview 路由；未修改文件。"
-}
+if (-not $text.Contains($oldSignature)) { throw "Expected job_preview signature not found." }
+if (-not $text.Contains($oldHeader)) { throw "Expected MP4 Content-Type header not found." }
+if (-not $text.Contains($oldRoute)) { throw "Expected /api/preview route not found." }
 if ($text.IndexOf($oldHeader) -ne $text.LastIndexOf($oldHeader)) {
-    throw "Content-Type 匹配到多处，拒绝自动修改。"
+    throw "MP4 Content-Type header is not unique; refusing to edit."
 }
 
 if ($Check) {
-    Write-Host "Studio 2.5 预览补丁检查通过；尚未写入文件。"
+    Write-Output "Studio 2.5 preview adapter check passed; no file written."
     exit 0
 }
 
 $backupPath = "$serverPath.pre-v13.bak"
-if (-not (Test-Path $backupPath)) {
-    Copy-Item $serverPath $backupPath
-}
+if (-not (Test-Path $backupPath)) { Copy-Item $serverPath $backupPath }
 $updated = $text.Replace($oldSignature, $newSignature).Replace($oldHeader, $newHeader).Replace($oldRoute, $newRoute)
 [System.IO.File]::WriteAllText($serverPath, $updated, [System.Text.UTF8Encoding]::new($false))
-Write-Host "已更新 Studio 2.5 webui/server.py。原文件备份：$backupPath"
+Write-Output "Studio preview adapter applied. Backup: $backupPath"
