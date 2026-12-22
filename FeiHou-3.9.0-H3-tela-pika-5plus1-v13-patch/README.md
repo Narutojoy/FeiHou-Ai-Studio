@@ -36,7 +36,7 @@
    ```powershell
    $Studio = "你的 H3-tela Studio 2.5 安装目录"
    $Patch = "studio-2.5-preview-bridge.patch 的完整路径"
-   git -C $Studio apply --ignore-space-change --check $Patch
+   git -C $Studio apply --ignore-whitespace --check $Patch
    if ($LASTEXITCODE -ne 0) { throw "Studio 2.5 补丁不匹配，停止操作" }
    git -C $Studio apply --ignore-space-change $Patch
    ```
