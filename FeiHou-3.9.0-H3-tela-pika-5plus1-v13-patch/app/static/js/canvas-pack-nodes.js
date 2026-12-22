@@ -489,8 +489,7 @@ function boxHtml(row,extra=''){
             : `<img class="pk-live" ${frames.length?`data-remix-anim="${esc(c.id)}"`:''} src="${esc(live)}" alt="采样预览">`)
             :window.FeihouGenStatus?window.FeihouGenStatus.loadingHtml('正在采样',''):`<div class="pk-empty">${esc(progress)}</div>`;
         const bar=`<div class="pk-prog${has?'':' is-indeterminate'}"><i style="width:${has?pct:30}%"></i></div>`;
-        const diag=c.telaCanvasPreview?`<div class="pk-tela-diag" data-pk-tela-diag="1"><b>H3-tela 分镜预览诊断</b><div data-pk-tela-state>正在读取媒体状态…</div><div>flag=true · job=${esc(c.remixProgressJobId||'(无)')}</div><div>preview_url=${esc(c.remixPreviewUrl||'(无)')}</div></div>`:'';
-        return `<div class="pk-box is-busy ${extra}">${view}<span class="pk-busy pk-busy-h3">${esc(progress)}</span>${bar}</div>${diag}`;
+        return `<div class="pk-box is-busy ${extra}">${view}<span class="pk-busy pk-busy-h3">${esc(progress)}</span>${bar}</div>`;
     }
     if(row.queued&&!b){
         return `<div class="pk-box is-queued ${extra}"><div class="pk-queue-state"><i data-lucide="clock-3" aria-hidden="true"></i><strong>等待执行</strong><span>已加入队列，前面的任务完成后自动开始</span><b>排队中</b></div></div>`;
@@ -918,7 +917,7 @@ async function shotExecute(node,row){
     const c=shotChild(node,row,'api');
     if(isTela)c.telaCanvasPreview=true;else delete c.telaCanvasPreview;
     const telaRefMode=isTela && /(ref2va_pruned_int8|ref2va)/i.test(telaPath(eff.engine));
-    const rs=isTela?{...ordinaryMediaSettings(settings,'video'),engine:'tela',apiKind:'video',provider_id:'tela',model:telaPath(eff.engine),telaVideoCheckpoint:telaPath(eff.engine),telaVideoSide:Number(eff.telaSide)||640,telaVideoLora:eff.telaLora||'',telaLoraStrength:Number(eff.telaLoraStrength??1),telaVideoSteps:Number(eff.telaSteps)||5,telaWindowEnabled:eff.telaWindowEnabled!==false,telaWindowFrames:Number(eff.telaWindowFrames)||141,telaWindowOverlap:Number(eff.telaWindowOverlap)||39,videoDuration:Math.max(1,Math.min(30,seconds)),videoAspect:eff.ratio,videoMultimodal:telaRefMode,videoUseFrameRoles:!telaRefMode,videoGenerateAudio:true}:{...ordinaryMediaSettings(settings,'video'),engine:'api',apiKind:'video',videoProvider:m.provider,videoModel:m.name,
+    const rs=isTela?{...ordinaryMediaSettings(settings,'video'),engine:'tela',apiKind:'video',provider_id:'tela',model:telaPath(eff.engine),telaVideoCheckpoint:telaPath(eff.engine),telaVideoSide:Number(eff.telaSide)||640,telaVideoLora:eff.telaLora||'',telaLoraStrength:Number(eff.telaLoraStrength??1),telaVideoSteps:Number(eff.telaSteps)||5,telaLupEnabled:!!eff.telaLupEnabled,telaLupModel:eff.telaLupModel||'',telaLupScale:Number(eff.telaLupScale)||1.5,telaWindowEnabled:eff.telaWindowEnabled!==false,telaWindowFrames:Number(eff.telaWindowFrames)||141,telaWindowOverlap:Number(eff.telaWindowOverlap)||39,videoDuration:Math.max(1,Math.min(30,seconds)),videoAspect:eff.ratio,videoMultimodal:telaRefMode,videoUseFrameRoles:!telaRefMode,videoGenerateAudio:true}:{...ordinaryMediaSettings(settings,'video'),engine:'api',apiKind:'video',videoProvider:m.provider,videoModel:m.name,
         videoDuration:Math.max(1,Math.min(60,Math.round(seconds))),videoAspect:eff.ratio,videoResolution:eff.apiRes||'',videoMultimodal:true,videoUseFrameRoles:false,videoGenerateAudio:true};
     c.runSettings=settingsForStorage(rs);c.promptDraftText=prompt;c.promptDraftHtml=escapeHtml(prompt);
     c.pending=1;c.running=true;c.runStartedAt=nowMs();delete c.runFinishedAt;c.runTimerHidden=false;
@@ -1780,7 +1779,6 @@ function bind(el,node){
     try{window.lucide?.createIcons?.({root:el});}catch(_){/* icon library is optional */}
     // 图片陆续加载完时合并成每帧最多量一次高度（几十张图各自触发一次整页排版会很卡）。
     el.querySelectorAll('img,video').forEach(m=>m.addEventListener(m.tagName==='IMG'?'load':'loadedmetadata',()=>{if(fitMode(node)!=='manual')scheduleFit(el,node);},{once:true}));
-    el.querySelectorAll('[data-pk-tela-diag="1"]').forEach(panel=>{const media=panel.parentElement?.querySelector('.pk-box video.pk-live-video, .pk-box .pk-live');const state=panel.querySelector('[data-pk-tela-state]');const update=()=>{if(!state)return;if(!media){state.textContent='DOM=NONE（没有 IMG/VIDEO）';return;}if(media.tagName==='VIDEO'){const err=media.error?' · error='+media.error.code+' '+(media.error.message||''):'';state.textContent='DOM=VIDEO · readyState='+media.readyState+' · networkState='+media.networkState+' · paused='+media.paused+' · size='+media.videoWidth+'x'+media.videoHeight+err;}else state.textContent='DOM=IMG · complete='+media.complete+' · natural='+media.naturalWidth+'x'+media.naturalHeight;};update();if(media)['load','loadedmetadata','loadeddata','canplay','error','stalled','emptied'].forEach(event=>media.addEventListener(event,update));});
     if(!root)return;
     // Only controls keep the mouse; every empty area of the node (title bar, gaps, row backgrounds) drags the node as usual.
     root.addEventListener('mousedown',e=>{
