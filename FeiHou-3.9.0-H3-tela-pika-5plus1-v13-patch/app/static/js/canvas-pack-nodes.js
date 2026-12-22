@@ -973,45 +973,45 @@ function extractPromptSection(text,name){
 }
 function storyboardSubjectMap(text){
     const section=extractPromptSection(text,'subject_definitions');
-    const chunks=section.split(/(?=<Subject\\s*\\d+>)/i).map(x=>x.trim()).filter(Boolean);
+    const chunks=section.split(/(?=<Subject\s*\d+>)/i).map(x=>x.trim()).filter(Boolean);
     const map={};
     for(const chunk of chunks){
-        const m=chunk.match(/^<Subject\\s*(\\d+)>\\s*(?:is|:)?\\s*([\\s\\S]*)$/i);
+        const m=chunk.match(/^<Subject\s*(\d+)>\s*(?:is|:)?\s*([\s\S]*)$/i);
         if(!m)continue;
         const id=Number(m[1]),description=m[2].trim();
-        const labelMatch=description.match(/^((?:the|a|an)\\s+.+?)(?=\\s+in\\s+<Picture|\\s*,|\\s+with\\b|$)/i);
+        const labelMatch=description.match(/^((?:the|a|an)\s+.+?)(?=\s+in\s+<Picture|\s*,|\s+with\b|$)/i);
         map[id]={description,label:labelMatch?labelMatch[1].trim():`主体${id}`};
     }
     return map;
 }
 function replaceStoryboardReferences(text,subjects,forDefinitions){
     return String(text||'')
-        .replace(/<Subject\\s*(\\d+)>/gi,(_,n)=>subjects[Number(n)]?.label||`主体${n}`)
-        .replace(/<Picture\\s*(\\d+)>/gi,(_,n)=>{
+        .replace(/<Subject\s*(\d+)>/gi,(_,n)=>subjects[Number(n)]?.label||`主体${n}`)
+        .replace(/<Picture\s*(\d+)>/gi,(_,n)=>{
             const subject=subjects[Number(n)];
             return forDefinitions?`参考图${n}`:(subject?.label||`参考图${n}`);
         })
-        .replace(/<Video\\s*(\\d+)>/gi,(_,n)=>`视频参考${n}`)
-        .replace(/<Audio\\s*(\\d+)>/gi,(_,n)=>`音频参考${n}`)
-        .replace(/<\\/?(?:Subject|Picture|Video|Audio)\\s*\\d+>/gi,'');
+        .replace(/<Video\s*(\d+)>/gi,(_,n)=>`视频参考${n}`)
+        .replace(/<Audio\s*(\d+)>/gi,(_,n)=>`音频参考${n}`)
+        .replace(/<\/?(?:Subject|Picture|Video|Audio)\s*\d+>/gi,'');
 }
 function cleanBeat(t,subjects){
     return replaceStoryboardReferences(String(t||'')
-        .replace(/^\\s*\\[Shot\\s*\\d+\\]\\s*/i,'')
-        .replace(/\\bAt\\s+\\d{1,2}:\\d{2}(?:\\.\\d{1,3})?\\s*[,，]?\\s*/gi,'')
-        .replace(/@(?:图片|视频|音频)\\d+/g,'')
-        .replace(/[→⇒]\\s*(?:硬切|接续|切到|转场)[^\\n]*$/,''),subjects,false)
-        .replace(/\\s+/g,' ').trim();
+        .replace(/^\s*\[Shot\s*\d+\]\s*/i,'')
+        .replace(/\bAt\s+\d{1,2}:\d{2}(?:\.\d{1,3})?\s*[,，]?\s*/gi,'')
+        .replace(/@(?:图片|视频|音频)\d+/g,'')
+        .replace(/[→⇒]\s*(?:硬切|接续|切到|转场)[^\n]*$/,''),subjects,false)
+        .replace(/\s+/g,' ').trim();
 }
 // 将一个 [Shot N] 内部的连续动作拆成宫格关键瞬间；保留动态解析出的主体和参考图语义。
 function splitShotMoments(text,subjects){
-    let body=String(text||'').replace(/^\\s*\\[Shot\\s*\\d+\\]\\s*/i,'');
-    body=body.replace(/\\s*A female narrator\\s*\\([^)]*\\)[\\s\\S]*?(?=\\s*The camera|\\s*Her hand|$)/gi,' ')
-             .replace(/\\s*\\b(?:A male narrator|A narrator|The narrator)\\s*\\([^)]*\\)[\\s\\S]*?(?=\\s*The camera|\\s*The shot|$)/gi,' ')
-             .replace(/<d>\\s*\\[[^\\]]+\\]\\s*[\\s\\S]*?<\\/d>/gi,' ');
-    body=body.replace(/\\s+/g,' ').trim();
+    let body=String(text||'').replace(/^\s*\[Shot\s*\d+\]\s*/i,'');
+    body=body.replace(/\s*A female narrator\s*\([^)]*\)[\s\S]*?(?=\s*The camera|\s*Her hand|$)/gi,' ')
+             .replace(/\s*\b(?:A male narrator|A narrator|The narrator)\s*\([^)]*\)[\s\S]*?(?=\s*The camera|\s*The shot|$)/gi,' ')
+             .replace(/<d>\s*\[[^\]]+\]\s*[\s\S]*?<\/d>/gi,' ');
+    body=body.replace(/\s+/g,' ').trim();
     if(!body)return [];
-    const sentences=body.split(/(?<=[。！？.!?])\\s*/).map(x=>x.trim()).filter(x=>x.length>=6);
+    const sentences=body.split(/(?<=[。！？.!?])\s*/).map(x=>x.trim()).filter(x=>x.length>=6);
     return sentences.map(x=>cleanBeat(x,subjects)).filter(Boolean);
 }
 function splitSubshots(text,subjects){
@@ -1019,7 +1019,7 @@ function splitSubshots(text,subjects){
     if(!text.trim())return [];
     const body=extractPromptSection(text,'detailed_description');
     if(!body)return [];
-    const blocks=body.split(/(?=\\[Shot\\s*\\d+\\])/i).map(b=>b.trim()).filter(b=>/^\\[Shot\\s*\\d+\\]/i.test(b));
+    const blocks=body.split(/(?=\[Shot\s*\d+\])/i).map(b=>b.trim()).filter(b=>/^\[Shot\s*\d+\]/i.test(b));
     return blocks.flatMap(b=>splitShotMoments(b,subjects));
 }
 function fitBeats(beats,n){
