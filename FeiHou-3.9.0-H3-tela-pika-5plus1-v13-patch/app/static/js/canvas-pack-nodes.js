@@ -1014,13 +1014,44 @@ function splitShotMoments(text,subjects){
     const sentences=body.split(/(?<=[。！？.!?])\s*/).map(x=>x.trim()).filter(x=>x.length>=6);
     return sentences.map(x=>cleanBeat(x,subjects)).filter(Boolean);
 }
-function splitSubshots(text,subjects){
+function splitSubshotGroups(text,subjects){
     text=String(text||'');
     if(!text.trim())return [];
     const body=extractPromptSection(text,'detailed_description');
     if(!body)return [];
-    const blocks=body.split(/(?=\[Shot\s*\d+\])/i).map(b=>b.trim()).filter(b=>/^\[Shot\s*\d+\]/i.test(b));
-    return blocks.flatMap(b=>splitShotMoments(b,subjects));
+    const blocks=body.split(/(?=\\[Shot\\s*\\d+\\])/i).map(b=>b.trim()).filter(b=>/^\\[Shot\\s*\\d+\\]/i.test(b));
+    return blocks.map(block=>{
+        const m=block.match(/^\\[Shot\\s*(\\d+)\\]/i);
+        return {shot:Number(m?.[1]||0),moments:splitShotMoments(block,subjects)};
+    }).filter(group=>group.moments.length);
+}
+function fitShotGroups(groups,n){
+    if(!groups.length)throw new Error('没有提取到带 Shot 编号的画面内容，请检查 detailed_description');
+    if(groups.length>n)throw new Error(`当前有 ${groups.length} 个独立 Shot，但只有 ${n} 格；无法保证每个镜头都被呈现，请增加宫格数或减少镜头数。`);
+    const total=groups.reduce((sum,g)=>sum+g.moments.length,0);
+    if(total<n)throw new Error(`当前 ${groups.length} 个 Shot 只能提取出 ${total} 个不同关键瞬间，少于所选 ${n} 宫格。请补充动作阶段或减少宫格数。`);
+    const counts=groups.map(()=>1);
+    for(let left=n-groups.length;left>0;left--){
+        let best=-1,bestScore=-1;
+        for(let i=0;i<groups.length;i++){
+            const capacity=groups[i].moments.length-counts[i];
+            if(capacity<=0)continue;
+            const score=groups[i].moments.length/counts[i];
+            if(score>bestScore){best=i;bestScore=score;}
+        }
+        if(best<0)break;
+        counts[best]++;
+    }
+    const cells=[];
+    groups.forEach((group,index)=>{
+        const count=counts[index],moments=group.moments;
+        for(let k=0;k<count;k++){
+            const start=Math.floor(k*moments.length/count),end=Math.floor((k+1)*moments.length/count);
+            const content=moments.slice(start,end).join('；');
+            cells.push(`Shot ${group.shot}：${content}`);
+        }
+    });
+    return cells;
 }
 function fitBeats(beats,n){
     beats=beats.filter(Boolean);
@@ -1058,9 +1089,15 @@ function composeBoardPrompt(node,row,refs,style){
     const {rows,cols,sheet,n}=boardLayoutOf(row.grid,cell);
     const sourcePrompt=String(row.prompt||row.nl||row.action||'');
     const subjects=storyboardSubjectMap(sourcePrompt);
-    const beatsSrc=splitSubshots(sourcePrompt,subjects);
-    let beats=beatsSrc.length?beatsSrc:splitShotMoments(extractPromptSection(sourcePrompt,'detailed_description')||sourcePrompt,subjects);
-    const cells=fitBeats(beats,n);
+    const shotGroups=splitSubshotGroups(sourcePrompt,subjects);
+    let cells;
+    if(shotGroups.length>1){
+        cells=fitShotGroups(shotGroups,n);
+    }else{
+        const beats=shotGroups.length?shotGroups[0].moments:splitShotMoments(extractPromptSection(sourcePrompt,'detailed_description')||sourcePrompt,subjects);
+        cells=fitBeats(beats,n);
+        if(shotGroups.length===1)cells=cells.map(c=>`Shot ${shotGroups[0].shot}：${c}`);
+    }
     const subjectText=Object.entries(subjects).map(([id,v])=>`主体${id}：${replaceStoryboardReferences(v.description,subjects,true)}`).join('；');
     const summaryText=extractPromptSection(sourcePrompt,'summary');
     const retentionText=extractPromptSection(sourcePrompt,'retention_analysis');
@@ -1079,6 +1116,7 @@ function composeBoardPrompt(node,row,refs,style){
         subjectText&&`【主体设定】${shortText(subjectText,1250)}`,
         summaryText&&`【本镜动作目标】${shortText(replaceStoryboardReferences(summaryText,subjects,false),520)}`,
         retentionText&&`【造型与状态保持】${shortText(replaceStoryboardReferences(retentionText,subjects,false),620)}`,
+        shotGroups.length>1&&`【多镜头规则】输入包含多个独立 Shot，逐格内容按镜头编号顺序排列；每个 Shot 至少占一格，同一 Shot 内才允许合并连续动作，不得把不同 Shot 的机位、构图或动作拼成同一个瞬间。`,
         n===1?`【一致性】${refText||'人物与场景造型统一、比例准确。'}`
              :`【一致性】这 ${n} 格是同一个镜头里按时间先后排列的关键瞬间：每格必须呈现不同的动作阶段或可见状态变化，不得重复同一姿势、同一瞬间或近似构图；同一人物或主体在每一格里的外形、比例、服装和道具保持一致，场景空间与光源方向连贯，镜头轴线不跳。${refText}`,
         info&&`【镜头信息】${info}。`].filter(Boolean);
