@@ -33,13 +33,6 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Checkout official Studio 2.5 baseline
-        uses: actions/checkout@v4
-        with:
-          repository: Narutojoy/H3-tela-Studio
-          ref: upstream/official-2.5
-          path: studio-2.5
-
       - name: Check Python syntax
         shell: pwsh
         run: |
@@ -50,18 +43,22 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          node --check "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch/app/static/js/canvas-pack-nodes.js"
+          $root = "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch/app/static/js"
+          node --check (Join-Path $root "canvas-pack-nodes.js")
+          node --check (Join-Path $root "smart-canvas.js")
+          node --check (Join-Path $root "tela-preview-bridge.js")
 
-      - name: Verify and apply Studio 2.5 adapter in a temporary copy
+      - name: Verify durable preview bridge wiring
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $testRoot = Join-Path $env:RUNNER_TEMP "studio-preview-adapter-test"
-          New-Item -ItemType Directory -Force -Path (Join-Path $testRoot "webui") | Out-Null
-          Copy-Item "studio-2.5\webui\server.py" (Join-Path $testRoot "webui\server.py")
-          $script = "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch\apply-studio-2.5-preview.ps1"
-          powershell -ExecutionPolicy Bypass -File $script -StudioRoot $testRoot -Check
-          if ($LASTEXITCODE -ne 0) { throw "Studio 2.5 adapter check failed" }
-          powershell -ExecutionPolicy Bypass -File $script -StudioRoot $testRoot
-          if ($LASTEXITCODE -ne 0) { throw "Studio 2.5 adapter application failed" }
-          python -m py_compile (Join-Path $testRoot "webui\server.py")
+          $html = Get-Content "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch/app/static/smart-canvas.html" -Raw
+          $durable = $html.IndexOf("durable-canvas.js")
+          $bridge = $html.IndexOf("tela-preview-bridge.js")
+          if ($durable -lt 0 -or $bridge -lt 0 -or $bridge -le $durable) {
+            throw "Tela preview bridge must load after durable-canvas.js"
+          }
+          $js = Get-Content "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch/app/static/js/tela-preview-bridge.js" -Raw
+          if ($js -notmatch "tela_preview_seq" -or $js -notmatch "telaCanvasPreview") {
+            throw "Tela durable-job marker bridge is incomplete"
+          }
