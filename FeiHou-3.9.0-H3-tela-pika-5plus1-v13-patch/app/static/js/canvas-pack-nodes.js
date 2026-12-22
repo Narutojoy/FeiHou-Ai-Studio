@@ -478,7 +478,11 @@ function boxHtml(row,extra=''){
         const msg=String(c.remixProgressMessage||'').trim();
         progress=has?`${msg&&msg!=='采样中'?msg+' · ':''}${pct}%`:(msg||'生成中…');
         const frames=(c.remixPreviewFrames||[]).filter(Boolean),live=frames[0]||c.remixPreviewUrl||'';
-        const view=live?`<img class="pk-live" ${frames.length?`data-remix-anim="${esc(c.id)}"`:''} src="${esc(live)}" alt="采样预览">`:window.FeihouGenStatus?window.FeihouGenStatus.loadingHtml('正在采样',''):`<div class="pk-empty">${esc(progress)}</div>`;
+        const nativeTelaVideo=Boolean(c.telaCanvasPreview&&/\.mp4(?:[?#]|$)/i.test(live));
+        const view=live?(nativeTelaVideo
+            ? `<video class="pk-live pk-live-video" src="${esc(live)}" autoplay muted loop playsinline preload="auto" aria-label="H3-tela 采样预览"></video>`
+            : `<img class="pk-live" ${frames.length?`data-remix-anim="${esc(c.id)}"`:''} src="${esc(live)}" alt="采样预览">`)
+            :window.FeihouGenStatus?window.FeihouGenStatus.loadingHtml('正在采样',''):`<div class="pk-empty">${esc(progress)}</div>`;
         const bar=`<div class="pk-prog${has?'':' is-indeterminate'}"><i style="width:${has?pct:30}%"></i></div>`;
         return `<div class="pk-box is-busy ${extra}">${view}<span class="pk-busy pk-busy-h3">${esc(progress)}</span>${bar}</div>`;
     }
@@ -1969,17 +1973,25 @@ document.addEventListener('keydown',e=>{if(e.target===openSelect&&['Escape','Ent
 // 图片不用重新加载、解码，画面就不会「闪一下」。
 function stashMedia(){
     const stash=new Map();
-    document.querySelectorAll('.pk img[src]').forEach(img=>{if(!img.complete||!img.naturalWidth)return;const k=img.getAttribute('src');if(!stash.has(k))stash.set(k,[]);stash.get(k).push(img);});
+    document.querySelectorAll('.pk img[src]').forEach(img=>{if(!img.complete||!img.naturalWidth)return;const k='img:'+img.getAttribute('src');if(!stash.has(k))stash.set(k,[]);stash.get(k).push(img);});
+    document.querySelectorAll('.pk video[src]').forEach(video=>{if(video.readyState<2)return;const k='video:'+video.getAttribute('src');if(!stash.has(k))stash.set(k,[]);stash.get(k).push(video);});
     return stash;
 }
 function reuseMedia(stash){
     if(!stash?.size)return;
     document.querySelectorAll('.pk img[src]').forEach(img=>{
-        const old=stash.get(img.getAttribute('src'))?.shift();
+        const old=stash.get('img:'+img.getAttribute('src'))?.shift();
         if(!old||old===img)return;
         old.className=img.className;
         for(const a of ['data-pk-view','data-kind','data-remix-anim','title','alt'])img.hasAttribute(a)?old.setAttribute(a,img.getAttribute(a)):old.removeAttribute(a);
         img.replaceWith(old);
+    });
+    document.querySelectorAll('.pk video[src]').forEach(video=>{
+        const old=stash.get('video:'+video.getAttribute('src'))?.shift();
+        if(!old||old===video)return;
+        old.className=video.className;
+        for(const a of ['aria-label','title','data-pk-view','data-kind'])video.hasAttribute(a)?old.setAttribute(a,video.getAttribute(a)):old.removeAttribute(a);
+        video.replaceWith(old);
     });
 }
 function captureFocus(){
