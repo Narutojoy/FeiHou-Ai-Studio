@@ -736,13 +736,17 @@ class JobStore:
                     else:await self.poll_once(job)
                 except asyncio.CancelledError:raise
                 except Exception as exc:
-                    if isinstance(exc,httpx.HTTPStatusError) and exc.response.status_code in (403,404,410) and job.get('result_url'):
-                        self.update(job,result_url='',result_urls=None)
-                    self.update(job,status='downloading' if job.get('result_url') else 'waiting',
-                        message='结果下载中断，联网后继续下载' if job.get('result_url') else '查询暂时中断，联网后继续查询原任务')
+                    is_tela = (job.get('payload') or {}).get('engine') == 'tela'
+                    if is_tela:
+                        self.update(job,status='running',message='H3-tela 状态或预览读取暂时中断，正在重试')
+                    else:
+                        if isinstance(exc,httpx.HTTPStatusError) and exc.response.status_code in (403,404,410) and job.get('result_url'):
+                            self.update(job,result_url='',result_urls=None)
+                        self.update(job,status='downloading' if job.get('result_url') else 'waiting',
+                            message='结果下载中断，联网后继续下载' if job.get('result_url') else '查询暂时中断，继续查询原任务')
                 if job['status'] not in ('succeeded','failed','dismissed'):
                     is_tela = (job.get('payload') or {}).get('engine') == 'tela'
-                    await asyncio.sleep(1 if is_tela and job['status'] == 'running' else 5 if job['status']=='running' else 15)
+                    await asyncio.sleep(1 if is_tela and job['status'] in ('running','waiting') else 5 if job['status']=='running' else 15)
     async def stream_download(self,job,response,temp,index=0,count=1):
         """边下载边把进度写进任务：「正在下载结果 · 45%」+「已下 1.2 / 2.6 MB」（画布预览窗和影视工坊卡片显示）。"""
         total=int(response.headers.get('content-length') or 0)
