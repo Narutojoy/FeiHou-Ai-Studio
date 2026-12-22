@@ -657,7 +657,11 @@ class JobStore:
                             max(0.0, min(0.99, step / steps)) if step > 0 and steps > 0 else None)
                 stage = str(current.get('stage') or '正在生成')
                 progress_text = f' · {round(progress * 100)}%' if progress is not None else ''
-                step_text = f' · 采样 {step}/{steps} 步' if step > 0 and steps > 0 else ''
+                if step > 0 and steps > 0:
+                    # Studio stage may already be "采样"; avoid repeating the same label.
+                    step_text = f' {step}/{steps} 步' if stage.strip().lower() in ('采样', 'sampling') else f' · 采样 {step}/{steps} 步'
+                else:
+                    step_text = ''
                 values = {'status': 'running', 'message': 'H3-tela · ' + stage + step_text + progress_text,
                           # The canvas adds the numeric progress value itself; keep this label free of a duplicate percent.
                           'progress_message': 'H3-tela · ' + stage + step_text}
