@@ -1,46 +1,33 @@
 # FeiHou 3.9.0 — H3-tela Pika 5+1 v13 live-preview patch
 
-基于 v12 增量制作；v12 保持不变。配套目标固定为 **H3-tela Studio 2.5 + Tela 0.5.25**，不升级、不替换、不修改 Tela 引擎。
+基于 v12 增量制作；v12 保持不变。目标环境固定为 **H3-tela Studio 2.5 + Tela 0.5.25**。
 
-## 本版新增
+## 本版预览修复
 
-1. **Studio 视频任务继续使用原生异步接口**：仅对视频任务调用 `POST /v1/videos`；图片任务仍使用原来的同步接口。
-2. **兼容 Studio 2.5 采样预览接口**：Studio 2.5 原有 `GET /api/preview?id={studio_job_id}&have={step}` 返回 MP4。本补丁使用新增的 `format=png` 参数，让 Studio 通过其现有 FFmpeg 将当前采样片段提取为 PNG；原有不带参数的 MP4 预览和桌面 UI 不变。
-3. **Durable 任务桥接**：花果山每秒读取 Studio 任务状态，并以已处理的采样步数作为 `have`；只有收到新步数的 PNG 才保存到花果山自己的输出目录，再通过现有 `preview_url` 字段送给画布。
-4. **制作包分镜显示实时画面**：H3-tela 分镜子节点复用现有采样预览区域、进度文字和进度条；不会改变分镜提示词、镜头参数或结果历史。
-5. **保留旧路径**：Studio 的图片任务及原有生成流程不变；v12 的模型路由、Pika Flex K6 / 5+1、Latent 二采与故事板逻辑不改。
+1. FeiHou 后端直接读取 Studio 2.5 原生 `/api/preview?id=...&have=...` MP4，不再把采样预览转成 PNG。
+2. 制作包分镜节点和普通 H3 无限画布节点都使用原生 HTML `video` 显示 Tela MP4 采样预览。
+3. 无限画布重绘时复用当前 video 元素；新采样步骤到达时更新视频源，避免把 MP4 当作图片，也避免普通画布重绘后视频停留在旧帧。
+4. 非 Tela 的 H3 图片预览和原有动画帧仍沿用图片显示逻辑。
 
-## 需要同时更新
+## 本版需要覆盖的 FeiHou 文件
 
-- H3-tela Studio：在你现有的 Studio 2.5 安装目录中，仅应用本补丁附带的 `apply-studio-2.5-preview.ps1`。不要替换整个 `webui/server.py`，也不要下载或覆盖整个 Studio 包。
-- FeiHou：将本目录文件覆盖到 FeiHou 3.9.0 对应路径。
-
-本目录是 v12 的增量补丁，只包含本版新增/修改文件：
 - `app/durable_generation.py`
 - `app/static/js/canvas-pack-nodes.js`
-- `apply-studio-2.5-preview.ps1`（只修改 Studio 2.5 的预览适配层，自动备份原文件）
+- `app/static/js/smart-canvas.js`
 
-## 注意
+这是 v12 的增量补丁，不是完整安装包。只覆盖以上三个文件，不要整目录覆盖。
 
-- 固定使用 Studio 2.5 自带的 **Tela 0.5.25**。不需要另行下载 Tela，不需要替换引擎，也不需要修改 Tela 源码或补丁。
-- Studio 启动 Tela 时沿用 2.5 原有的服务级 `--preview on` 设置；不向 `/v1/videos` HTTP JSON 传递 `preview` 字段。
-- 预览仍由同一个 Tela 视频任务产生；Studio 只把当前 MP4 采样片段转换成 PNG，不会重复生成。
-- Studio 与 FeiHou 之间沿用本机 HTTP 接口，不要求 WireGuard、HTTPS 或反向代理。
-- 这是源码补丁，尚需在 Windows 机器上用实际 H3 模型完成一次生成验证，才能确认 GPU 端预览帧率和显示效果。
+## Studio / Tela
+
+**不需要修改 H3-tela Studio。** 保留你当前 Studio 2.5 原版 `webui-2.5/server.py`，不要运行旧的 Studio 预览适配脚本，也不要替换 Studio 文件。
+
+**不要升级、替换、编译或修改 Tela 0.5.25。**
 
 ## 安装
 
-1. 先备份现有 FeiHou 文件。
-2. 确认已经应用 v12 补丁；v13 是 v12 的增量补丁，不是完整替代包。
-3. 先关闭 Studio。用 PowerShell 设置 Studio 安装目录和脚本完整路径，先执行检查模式，再正式应用：
-   ```powershell
-   $Studio = "你的 H3-tela Studio 2.5 安装目录"
-   $Script = "apply-studio-2.5-preview.ps1 的完整路径"
-   powershell -ExecutionPolicy Bypass -File $Script -StudioRoot $Studio -Check
-   if ($LASTEXITCODE -ne 0) { throw "Studio 2.5 补丁不匹配，停止操作" }
-   powershell -ExecutionPolicy Bypass -File $Script -StudioRoot $Studio
-   ```
-   脚本只修改 `webui/server.py`，并自动保留 `server.py.pre-v13.bak`；如果检查不通过，停止，不要强行覆盖。
-4. 重新启动 Studio 2.5，在设置中启用采样预览；确认仍然是原来的 Tela 0.5.25。
-5. 将本目录两个 `app` 文件覆盖到 FeiHou 3.9.0 对应目录。
-6. 强制刷新花果山画布页面；新建或重新生成一个 H3-tela 视频分镜任务即可测试采样预览。
+1. 备份 FeiHou 当前上述三个文件。
+2. 将本目录中的三个文件覆盖到 FeiHou 3.9.0 对应路径。
+3. 重启花果山，重新打开无限画布并按 Ctrl+F5 强制刷新。
+4. 新建一次 H3-tela 视频生成任务，观察采样预览是否随步骤播放。
+
+Windows 端到端显示尚未在你的机器上实测；本补丁已按当前仓库 3.9.0 画布渲染代码修正实际显示路径。
