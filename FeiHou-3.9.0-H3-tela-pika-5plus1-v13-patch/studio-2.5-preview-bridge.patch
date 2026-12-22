@@ -4,7 +4,7 @@ diff --git a/webui/server.py b/webui/server.py
 @@ -3775,1 +3775,1 @@
 -    def job_preview(self, jid, have):
 +    def job_preview(self, jid, have, as_png=False):
-@@ -3800,1 +3800,27 @@
+@@ -3800,1 +3800,25 @@
 -        self.send_header("Content-Type", "video/mp4")
 +        content_type = "video/mp4"
 +        if as_png:
@@ -31,7 +31,7 @@ diff --git a/webui/server.py b/webui/server.py
 +                    except OSError:
 +                        pass
 +        self.send_header("Content-Type", content_type)
-@@ -3953,1 +3953,2 @@
+@@ -3953,1 +3977,2 @@
 -            return self.job_preview(q.get("id", [""])[0], q.get("have", [""])[0])
 +            return self.job_preview(q.get("id", [""])[0], q.get("have", [""])[0],
 +                                    q.get("format", [""])[0].lower() == "png")
