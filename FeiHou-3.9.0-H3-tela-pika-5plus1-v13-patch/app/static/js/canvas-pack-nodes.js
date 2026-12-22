@@ -477,8 +477,13 @@ function boxHtml(row,extra=''){
         const pct=has?Math.round(Math.max(0,Math.min(1,v))*100):0;
         const msg=String(c.remixProgressMessage||'').trim();
         progress=has?`${msg&&msg!=='采样中'?msg+' · ':''}${pct}%`:(msg||'生成中…');
-        const frames=(c.remixPreviewFrames||[]).filter(Boolean),live=frames[0]||c.remixPreviewUrl||'';
-        const nativeTelaVideo=Boolean(c.telaCanvasPreview&&/\.mp4(?:[?#]|$)/i.test(live));
+        const frames=(c.remixPreviewFrames||[]).filter(Boolean);
+        // Tela preview_url is always the native MP4 endpoint, but FeiHou may expose it
+        // through a query-style media URL whose path does not end in .mp4. Do not
+        // infer its media type from the URL suffix; the node type is authoritative.
+        const telaVideoUrl=c.telaCanvasPreview?String(c.remixPreviewUrl||''):'';
+        const live=telaVideoUrl||frames[0]||c.remixPreviewUrl||'';
+        const nativeTelaVideo=Boolean(telaVideoUrl);
         const view=live?(nativeTelaVideo
             ? `<video class="pk-live pk-live-video" src="${esc(live)}" autoplay muted loop playsinline preload="auto" aria-label="H3-tela 采样预览"></video>`
             : `<img class="pk-live" ${frames.length?`data-remix-anim="${esc(c.id)}"`:''} src="${esc(live)}" alt="采样预览">`)
