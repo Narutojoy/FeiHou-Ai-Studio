@@ -659,7 +659,8 @@ class JobStore:
                 progress_text = f' · {round(progress * 100)}%' if progress is not None else ''
                 step_text = f' · 采样 {step}/{steps} 步' if step > 0 and steps > 0 else ''
                 values = {'status': 'running', 'message': 'H3-tela · ' + stage + step_text + progress_text,
-                          'progress_message': 'H3-tela · ' + stage + step_text + progress_text}
+                          # The canvas adds the numeric progress value itself; keep this label free of a duplicate percent.
+                          'progress_message': 'H3-tela · ' + stage + step_text}
                 if progress is not None: values['progress'] = progress
                 if step > 0: values['progress_current'] = step
                 if steps > 0: values['progress_total'] = steps
