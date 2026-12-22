@@ -32,7 +32,7 @@
 
 1. 先备份现有 FeiHou 文件。
 2. 确认已经应用 v12 补丁；v13 是 v12 的增量补丁，不是完整替代包。
-3. 先关闭 Studio。用 PowerShell 设置两个实际路径并先检查补丁：
+3. 先关闭 Studio，并备份 `Studio 安装目录\webui\server.py`。用 PowerShell 设置两个实际路径并先检查补丁：
    ```powershell
    $Studio = "你的 H3-tela Studio 2.5 安装目录"
    $Patch = "studio-2.5-preview-bridge.patch 的完整路径"
