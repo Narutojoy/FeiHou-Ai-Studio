@@ -965,36 +965,62 @@ function nearestRatio(v){
     return best;
 }
 // 去掉 H3 / Seedance 提示词里的结构标记，只留能直接读的画面描述（交接文档 split_subshots）。
-function cleanBeat(t){
-    return String(t||'')
-        .replace(/^\s*\[Shot\s*\d+\]\s*/i,'')
-        .replace(/\bAt\s+\d{1,2}:\d{2}(?:\.\d{1,3})?\s*[,，]?\s*/gi,'')
-        .replace(/<Subject\s*1>/gi,'the young woman').replace(/<Subject\s*2>/gi,'the ruined tower interior').replace(/<Subject\s*3>/gi,'the black-iron dao').replace(/<\/?(?:Subject|Picture|Video|Audio)\s*\d+>/gi,'')
-        .replace(/@(?:图片|视频|音频)\d+/g,'')
-        .replace(/[→⇒]\s*(?:硬切|接续|切到|转场)[^\n]*$/,'')
-        .replace(/\s+/g,' ').trim();
+function extractPromptSection(text,name){
+    const source=String(text||'');
+    const re=new RegExp('(?:^|\\n)\\s*'+name+'\\s*[:：]\\s*([\\s\\S]*?)(?=\\n\\s*[a-z][a-z0-9_]*\\s*[:：]|$)','i');
+    const m=source.match(re);
+    return m?m[1].trim():'';
 }
-// 将一个 [Shot N] 内部的连续动作拆成宫格关键瞬间；Shot 是视频镜头，宫格是镜头内的时间采样。
-function splitShotMoments(text){
-    let body=String(text||'').replace(/^\s*\[Shot\s*\d+\]\s*/i,'');
-    // 旁白/对白/声音描述不作为静态宫格画面，避免污染画面提示词。
-    body=body.replace(/\s*A female narrator\s*\([^)]*\)[\s\S]*?(?=\s*The camera|\s*Her hand|$)/gi,' ')
-             .replace(/\s*\b(?:A male narrator|A narrator|The narrator)\s*\([^)]*\)[\s\S]*?(?=\s*The camera|\s*The shot|$)/gi,' ')
-             .replace(/<d>\s*\[[^\]]+\]\s*[\s\S]*?<\/d>/gi,' ');
-    body=body.replace(/\s+/g,' ').trim();
+function storyboardSubjectMap(text){
+    const section=extractPromptSection(text,'subject_definitions');
+    const chunks=section.split(/(?=<Subject\\s*\\d+>)/i).map(x=>x.trim()).filter(Boolean);
+    const map={};
+    for(const chunk of chunks){
+        const m=chunk.match(/^<Subject\\s*(\\d+)>\\s*(?:is|:)?\\s*([\\s\\S]*)$/i);
+        if(!m)continue;
+        const id=Number(m[1]),description=m[2].trim();
+        const labelMatch=description.match(/^((?:the|a|an)\\s+.+?)(?=\\s+in\\s+<Picture|\\s*,|\\s+with\\b|$)/i);
+        map[id]={description,label:labelMatch?labelMatch[1].trim():`主体${id}`};
+    }
+    return map;
+}
+function replaceStoryboardReferences(text,subjects,forDefinitions){
+    return String(text||'')
+        .replace(/<Subject\\s*(\\d+)>/gi,(_,n)=>subjects[Number(n)]?.label||`主体${n}`)
+        .replace(/<Picture\\s*(\\d+)>/gi,(_,n)=>{
+            const subject=subjects[Number(n)];
+            return forDefinitions?`参考图${n}`:(subject?.label||`参考图${n}`);
+        })
+        .replace(/<Video\\s*(\\d+)>/gi,(_,n)=>`视频参考${n}`)
+        .replace(/<Audio\\s*(\\d+)>/gi,(_,n)=>`音频参考${n}`)
+        .replace(/<\\/?(?:Subject|Picture|Video|Audio)\\s*\\d+>/gi,'');
+}
+function cleanBeat(t,subjects){
+    return replaceStoryboardReferences(String(t||'')
+        .replace(/^\\s*\\[Shot\\s*\\d+\\]\\s*/i,'')
+        .replace(/\\bAt\\s+\\d{1,2}:\\d{2}(?:\\.\\d{1,3})?\\s*[,，]?\\s*/gi,'')
+        .replace(/@(?:图片|视频|音频)\\d+/g,'')
+        .replace(/[→⇒]\\s*(?:硬切|接续|切到|转场)[^\\n]*$/,''),subjects,false)
+        .replace(/\\s+/g,' ').trim();
+}
+// 将一个 [Shot N] 内部的连续动作拆成宫格关键瞬间；保留动态解析出的主体和参考图语义。
+function splitShotMoments(text,subjects){
+    let body=String(text||'').replace(/^\\s*\\[Shot\\s*\\d+\\]\\s*/i,'');
+    body=body.replace(/\\s*A female narrator\\s*\\([^)]*\\)[\\s\\S]*?(?=\\s*The camera|\\s*Her hand|$)/gi,' ')
+             .replace(/\\s*\\b(?:A male narrator|A narrator|The narrator)\\s*\\([^)]*\\)[\\s\\S]*?(?=\\s*The camera|\\s*The shot|$)/gi,' ')
+             .replace(/<d>\\s*\\[[^\\]]+\\]\\s*[\\s\\S]*?<\\/d>/gi,' ');
+    body=body.replace(/\\s+/g,' ').trim();
     if(!body)return [];
-    // 以完整句子作为动作单元，避免按逗号切成碎片；短促动作句（如 She inhales）也保留。
-    const sentences=body.split(/(?<=[。！？.!?])\s*/).map(x=>x.trim()).filter(x=>x.length>=6);
-    return sentences.map(cleanBeat).filter(Boolean);
+    const sentences=body.split(/(?<=[。！？.!?])\\s*/).map(x=>x.trim()).filter(x=>x.length>=6);
+    return sentences.map(x=>cleanBeat(x,subjects)).filter(Boolean);
 }
-function splitSubshots(text){
+function splitSubshots(text,subjects){
     text=String(text||'');
     if(!text.trim())return [];
-    const m=text.match(/detailed_description\s*[:：]([\s\S]*?)(?=\n\s*[a-z_]+\s*[:：]|$)/i);
-    const body=m?m[1]:text;
-    const blocks=body.split(/(?=\[Shot\s*\d+\])/i).map(b=>b.trim()).filter(b=>/^\[Shot\s*\d+\]/i.test(b));
-    // 每个 Shot 内部继续拆关键瞬间，不把一个完整 Shot 当成一个宫格。
-    return blocks.flatMap(splitShotMoments);
+    const body=extractPromptSection(text,'detailed_description');
+    if(!body)return [];
+    const blocks=body.split(/(?=\\[Shot\\s*\\d+\\])/i).map(b=>b.trim()).filter(b=>/^\\[Shot\\s*\\d+\\]/i.test(b));
+    return blocks.flatMap(b=>splitShotMoments(b,subjects));
 }
 function fitBeats(beats,n){
     beats=beats.filter(Boolean);
@@ -1030,9 +1056,14 @@ function boardRefs(node,row){
 function composeBoardPrompt(node,row,refs,style){
     const cell=node.cellRatio||'16:9';
     const {rows,cols,sheet,n}=boardLayoutOf(row.grid,cell);
-    const beatsSrc=splitSubshots(row.prompt);
-    let beats=beatsSrc.length?beatsSrc:splitShotMoments(row.prompt||row.nl||row.action);
+    const sourcePrompt=String(row.prompt||row.nl||row.action||'');
+    const subjects=storyboardSubjectMap(sourcePrompt);
+    const beatsSrc=splitSubshots(sourcePrompt,subjects);
+    let beats=beatsSrc.length?beatsSrc:splitShotMoments(extractPromptSection(sourcePrompt,'detailed_description')||sourcePrompt,subjects);
     const cells=fitBeats(beats,n);
+    const subjectText=Object.entries(subjects).map(([id,v])=>`主体${id}：${replaceStoryboardReferences(v.description,subjects,true)}`).join('；');
+    const summaryText=extractPromptSection(sourcePrompt,'summary');
+    const retentionText=extractPromptSection(sourcePrompt,'retention_analysis');
     const styleText=style==='color'
         ?`彩色电影分镜：写实电影感的厚涂质感，接近电影前期的概念关键帧；光源方向明确、明暗对比清晰，色彩只用来交代氛围、时间和主体关系，不要卡通化。${node.colorRules?'本片色彩规则：'+shortText(node.colorRules,220)+'。':''}`
         :'单色纯线稿分镜：纯二维黑色墨线勾勒，白色背景，只保留轮廓线、结构线、透视线和少量动作线；线条干净明确，必要时用线宽变化区分前后关系。禁止任何彩色、灰色、灰阶、渐变、阴影、明暗排线、黑色填充块、材质纹理、体积渲染、光效、烟雾质感、照片感、厚涂和上色；不要用灰色或黑色块面表现明暗和体积。雨、浪花、烟尘、火焰、能量光只用少量黑色线条或留白符号示意；重点画清楚构图、景别、透视和动作，细节点到为止。';
@@ -1045,6 +1076,9 @@ function composeBoardPrompt(node,row,refs,style){
         :[`【任务】为影视镜头${title}画一张 ${n} 宫格分镜故事板（Storyboard Panel Sheet），用于开拍前核对机位、构图与动作调度。`,
           `【版式】整张拼图画幅 ${sheet}，按 ${rows} 行 × ${cols} 列均匀排成 ${n} 个等大的分镜格，每格画幅 ${cell}；格与格之间用细白缝分隔，四周留窄白边。每格左上角用小号数字标注格号「1」至「${n}」，阅读顺序从左到右、从上到下。除格号外不要出现任何文字、字幕、对白框、logo 或水印。`];
     const parts=[...head,`【画风】${styleText}`,
+        subjectText&&`【主体设定】${shortText(subjectText,1250)}`,
+        summaryText&&`【本镜动作目标】${shortText(replaceStoryboardReferences(summaryText,subjects,false),520)}`,
+        retentionText&&`【造型与状态保持】${shortText(replaceStoryboardReferences(retentionText,subjects,false),620)}`,
         n===1?`【一致性】${refText||'人物与场景造型统一、比例准确。'}`
              :`【一致性】这 ${n} 格是同一个镜头里按时间先后排列的关键瞬间：每格必须呈现不同的动作阶段或可见状态变化，不得重复同一姿势、同一瞬间或近似构图；同一人物或主体在每一格里的外形、比例、服装和道具保持一致，场景空间与光源方向连贯，镜头轴线不跳。${refText}`,
         info&&`【镜头信息】${info}。`].filter(Boolean);
