@@ -52,8 +52,16 @@ jobs:
           $ErrorActionPreference = "Stop"
           node --check "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch/app/static/js/canvas-pack-nodes.js"
 
-      - name: Verify Studio 2.5 patch applies cleanly
+      - name: Verify and apply Studio 2.5 adapter in a temporary copy
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          git -C studio-2.5 apply --ignore-whitespace --verbose --check "$env:GITHUB_WORKSPACE\FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch\studio-2.5-preview-bridge.patch"
+          $testRoot = Join-Path $env:RUNNER_TEMP "studio-preview-adapter-test"
+          New-Item -ItemType Directory -Force -Path (Join-Path $testRoot "webui") | Out-Null
+          Copy-Item "studio-2.5\webui\server.py" (Join-Path $testRoot "webui\server.py")
+          $script = "FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch\apply-studio-2.5-preview.ps1"
+          powershell -ExecutionPolicy Bypass -File $script -StudioRoot $testRoot -Check
+          if ($LASTEXITCODE -ne 0) { throw "Studio 2.5 adapter check failed" }
+          powershell -ExecutionPolicy Bypass -File $script -StudioRoot $testRoot
+          if ($LASTEXITCODE -ne 0) { throw "Studio 2.5 adapter application failed" }
+          python -m py_compile (Join-Path $testRoot "webui\server.py")
