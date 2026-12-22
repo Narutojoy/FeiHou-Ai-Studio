@@ -967,20 +967,6 @@ function fitBeats(beats,n){
 }
 function shortText(t,max){t=String(t||'').replace(/\s+/g,' ').trim();return t.length>max?t.slice(0,max-1)+'…':t;}
 // 单色线稿专用：把容易诱发明暗渲染/立体塑形的措辞改为轮廓线表达。
-function normalizeMonoBoardBeat(text){
-    return String(text||'')
-        .replace(/The lamplight travels[\s\S]*?(?=Behind her|$)/i,'Her jawline, nose bridge, and throat are defined only by clean contour lines, with no tonal shading. ')
-        .replace(/\b(?:in|into) shadow\b/gi,'with facial features defined only by clean contour lines')
-        .replace(/\bwith no tonal shading\b/gi,'')
-        .replace(/are defined only by clean contour lines,?\s*using clean contour lines only/gi,'are defined by clean contour lines')
-        .replace(/visible where it crosses the light/gi,'visible as a few fine lines against the white background')
-        .replace(/\b(?:in the) shadows?\b/gi,'with facial features defined only by clean contour lines')
-        .replace(/\b(?:warm|orange|golden) flame\b/gi,'flame shown only with a few clean black contour lines')
-        .replace(/\b(?:warm|orange|golden) light\b/gi,'light source indicated only by sparse outline marks, without shading')
-        .replace(/\b(?:glow|glowing|glows)\b/gi,'is indicated by a few simple outline marks')
-        .replace(/\b(?:illuminates?|illuminated|lighting)\b/gi,'is indicated by sparse contour marks around')
-        .replace(/\s+/g,' ').trim();
-}
 function cellLabel(i,rows,cols){
     const r=Math.floor(i/cols),c=i%cols;
     if(rows===1&&cols===2)return c?'右':'左';
@@ -1005,12 +991,10 @@ function composeBoardPrompt(node,row,refs,style){
     const {rows,cols,sheet,n}=boardLayoutOf(row.grid,cell);
     const beatsSrc=splitSubshots(row.prompt);
     let beats=beatsSrc.length?beatsSrc:splitShotMoments(row.prompt||row.nl||row.action);
-    let cells=fitBeats(beats,n);
-    // 单色线稿不能把明暗/发光词汇转译成灰阶或体积渲染。
-    if(style!=='color')cells=cells.map(normalizeMonoBoardBeat);
+    const cells=fitBeats(beats,n);
     const styleText=style==='color'
         ?`彩色电影分镜：写实电影感的厚涂质感，接近电影前期的概念关键帧；光源方向明确、明暗对比清晰，色彩只用来交代氛围、时间和主体关系，不要卡通化。${node.colorRules?'本片色彩规则：'+shortText(node.colorRules,220)+'。':''}`
-        :'二维单色线稿分镜：纯白背景，以干净、均匀的黑色轮廓线、结构线、透视线和少量动作线表现画面，风格接近传统动画 layout 分镜稿，平面、简洁。人物脸部、皮肤、血管、衣物、道具和墙面均以轮廓线及少量结构线表达；血管使用细线，油灯与火焰使用简洁轮廓线和留白符号。整体保持纯白底、黑线稿，不做明暗渲染或体积塑形。重点呈现机位、构图、人物姿势和动作连续性。';
+        :'单色纯线稿分镜：纯二维黑色墨线勾勒，白色背景，只保留轮廓线、结构线、透视线和少量动作线；线条干净明确，必要时用线宽变化区分前后关系。禁止任何彩色、灰色、灰阶、渐变、阴影、明暗排线、黑色填充块、材质纹理、体积渲染、光效、烟雾质感、照片感、厚涂和上色；不要用灰色或黑色块面表现明暗和体积。雨、浪花、烟尘、火焰、能量光只用少量黑色线条或留白符号示意；重点画清楚构图、景别、透视和动作，细节点到为止。';
     const refText=refs.length?'人物、主体、道具和场景的外观以参考图为准（按传入顺序）：'+refs.map((r,i)=>`参考图${i+1}＝${r.name}${r.assetName?'「'+shortText(r.assetName,24)+'」':''}`).join('；')+'。':'';
     const info=[row.scene&&`场景：${shortText(row.scene,160)}`,row.camera&&`机位与景别：${shortText(row.camera,160)}`,row.continuity&&`起止状态：${shortText(row.continuity,120)}`].filter(Boolean).join('；');
     const title=`「${row.id}${row.title?' '+row.title:''}」`;
@@ -1021,20 +1005,12 @@ function composeBoardPrompt(node,row,refs,style){
           `【版式】整张拼图画幅 ${sheet}，按 ${rows} 行 × ${cols} 列均匀排成 ${n} 个等大的分镜格，每格画幅 ${cell}；格与格之间用细白缝分隔，四周留窄白边。每格左上角用小号数字标注格号「1」至「${n}」，阅读顺序从左到右、从上到下。除格号外不要出现任何文字、字幕、对白框、logo 或水印。`];
     const parts=[...head,`【画风】${styleText}`,
         n===1?`【一致性】${refText||'人物与场景造型统一、比例准确。'}`
-             :`【连续性】${n} 格属于同一个镜头，按时间顺序呈现。后格沿用前格的人物姿势、手臂位置、朝向、道具位置和已发生状态，只叠加新的动作或状态；灯点燃后持续点燃，血管显现后持续可见。镜头轴线与空间关系保持一致，景别按镜头描述逐步推进。每格通过动作进展或构图重心变化提供新的画面信息。${refText}`,
+             :`【一致性】这 ${n} 格是同一个镜头里按时间先后排列的关键瞬间：每格必须呈现不同的动作阶段或可见状态变化，不得重复同一姿势、同一瞬间或近似构图；同一人物或主体在每一格里的外形、比例、服装和道具保持一致，场景空间与光源方向连贯，镜头轴线不跳。${refText}`,
         info&&`【镜头信息】${info}。`].filter(Boolean);
     const fixed=parts.join('\n').length+40;
-    const cellPrefixLen=n===1?0:('格 4（右下）：'.length+'严格承接上一格的全部人物姿势、手臂位置、道具位置及已发生状态；只表现本格新增变化，不得撤销此前状态。'.length);
-    const per=Math.max(50,Math.floor((BOARD_PROMPT_LIMIT-fixed)/n)-cellPrefixLen-14);
-    const fourCellRoles=[
-        '建立镜头：交代主体、空间关系和初始姿势。',
-        '动作推进：保持建立的构图关系，突出本格新增动作或状态变化。',
-        '细节与环境：沿用前格姿势和状态，以主体的侧面轮廓、关键局部与场景背景关系组织画面；环境细节作为背景层次，与第2格形成不同视觉重点，不提前进入终帧特写。',
-        '终帧收束：继承此前全部姿势和状态，按镜头信息推进到指定终帧景别与重点。'
-    ];
-    const roleFor=(i)=>n===4?fourCellRoles[i]:(i===0?'建立镜头与初始姿势。':i===n-1?'收束到本镜终帧构图。':'承接前格姿势与状态，突出本格新增动作、细节或环境信息。');
+    const per=Math.max(50,Math.floor((BOARD_PROMPT_LIMIT-fixed)/n)-14);
     parts.push(n===1?'【画面内容】'+shortText(cells.join('；'),per)
-        :'【逐格内容】\n'+cells.map((c,i)=>`格 ${i+1}（${cellLabel(i,rows,cols)}）：${roleFor(i)}${shortText(c,per)}`).join('\n'));
+        :'【逐格内容】\n'+cells.map((c,i)=>`格 ${i+1}（${cellLabel(i,rows,cols)}）：${shortText(c,per)}`).join('\n'));
     return {prompt:parts.join('\n').slice(0,BOARD_PROMPT_LIMIT),sheet,rows,cols,n};
 }
 function boardEffective(node,row){
