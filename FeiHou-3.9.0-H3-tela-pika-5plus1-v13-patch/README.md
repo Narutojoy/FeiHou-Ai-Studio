@@ -32,7 +32,15 @@
 
 1. 先备份现有 FeiHou 文件。
 2. 确认已经应用 v12 补丁；v13 是 v12 的增量补丁，不是完整替代包。
-3. 先关闭 Studio。在 Studio 安装目录执行：`git apply <studio-2.5-preview-bridge.patch 的完整路径>`。补丁只改 `webui/server.py`；如果提示上下文不匹配，停止，不要强行覆盖。
+3. 先关闭 Studio。用 PowerShell 设置两个实际路径并先检查补丁：
+   ```powershell
+   $Studio = "你的 H3-tela Studio 2.5 安装目录"
+   $Patch = "studio-2.5-preview-bridge.patch 的完整路径"
+   git -C $Studio apply --check $Patch
+   if ($LASTEXITCODE -ne 0) { throw "Studio 2.5 补丁不匹配，停止操作" }
+   git -C $Studio apply $Patch
+   ```
+   补丁只改 `webui/server.py`；如果检查不通过，停止，不要强行覆盖。
 4. 重新启动 Studio 2.5，在设置中启用采样预览；确认仍然是原来的 Tela 0.5.25。
 5. 将本目录两个 `app` 文件覆盖到 FeiHou 3.9.0 对应目录。
 6. 强制刷新花果山画布页面；新建或重新生成一个 H3-tela 视频分镜任务即可测试采样预览。
