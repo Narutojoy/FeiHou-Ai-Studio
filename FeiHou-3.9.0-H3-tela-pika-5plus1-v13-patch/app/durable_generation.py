@@ -662,30 +662,31 @@ class JobStore:
                 if progress is not None: values['progress'] = progress
                 if step > 0: values['progress_current'] = step
                 if steps > 0: values['progress_total'] = steps
-                # Studio 2.5 exposes the current Tela sample as MP4 at /api/preview.
-                # Ask it for PNG so FeiHou can keep its existing same-origin image preview bridge.
-                preview_seq = int(job.get('tela_preview_seq') or 0)
-                preview_url = base.rstrip('/') + '/api/preview?' + urllib.parse.urlencode(
-                    {'id': ident, 'have': str(preview_seq), 'format': 'png'})
-                try:
-                    preview_response = await client.get(preview_url, timeout=15)
-                except Exception:
-                    preview_response = None
-                if preview_response is not None and preview_response.status_code == 200:
-                    image_bytes = preview_response.content
-                    step = int(preview_response.headers.get('x-step') or 0)
-                    steps_total = int(preview_response.headers.get('x-steps') or 0)
-                    if step > 0 and step != preview_seq and image_bytes.startswith(b'\x89PNG\r\n\x1a\n'):
-                        filename = job['id'] + '-tela-preview.png'
-                        target = Path(self.g['output_path_for'](filename, 'output'))
-                        temp = target.with_suffix(target.suffix + '.part')
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        await asyncio.to_thread(temp.write_bytes, image_bytes)
-                        os.replace(temp, target)
-                        values.update(preview_url=self.g['output_url_for'](filename, 'output'),
-                                      preview_updated_at=time.time(), tela_preview_seq=step)
-                        if steps_total > 0:
-                            values.update(preview_step=step, preview_steps=steps_total)
+                if job.get('kind') == 'video':
+                    # Studio 2.5 exposes the current Tela sample as MP4 at /api/preview.
+                    # Ask it for PNG so FeiHou can keep its existing same-origin image preview bridge.
+                    preview_seq = int(job.get('tela_preview_seq') or 0)
+                    preview_url = base.rstrip('/') + '/api/preview?' + urllib.parse.urlencode(
+                        {'id': ident, 'have': str(preview_seq), 'format': 'png'})
+                    try:
+                        preview_response = await client.get(preview_url, timeout=15)
+                    except Exception:
+                        preview_response = None
+                    if preview_response is not None and preview_response.status_code == 200:
+                        image_bytes = preview_response.content
+                        step = int(preview_response.headers.get('x-step') or 0)
+                        steps_total = int(preview_response.headers.get('x-steps') or 0)
+                        if step > 0 and step != preview_seq and image_bytes.startswith(b'\x89PNG\r\n\x1a\n'):
+                            filename = job['id'] + '-tela-preview.png'
+                            target = Path(self.g['output_path_for'](filename, 'output'))
+                            temp = target.with_suffix(target.suffix + '.part')
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            await asyncio.to_thread(temp.write_bytes, image_bytes)
+                            os.replace(temp, target)
+                            values.update(preview_url=self.g['output_url_for'](filename, 'output'),
+                                          preview_updated_at=time.time(), tela_preview_seq=step)
+                            if steps_total > 0:
+                                values.update(preview_step=step, preview_steps=steps_total)
                 self.update(job, **values)
                 return
             queued = next((x for x in (queue or []) if isinstance(x, dict) and str(x.get('id') or '') == ident), None)
