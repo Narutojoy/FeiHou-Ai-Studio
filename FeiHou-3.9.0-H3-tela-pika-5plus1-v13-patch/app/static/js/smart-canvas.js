@@ -9309,12 +9309,14 @@ function smartRemixEasyH3BodyHtml(node){
     // data-remix-media-key lets render() carry the existing media element
     // over instead of recreating it (recreating reloaded the video and
     // restarted the loader spin on every pan/zoom/poll).
-    const liveFrame = node.running && animFrames.length
+    const isNativeTelaPreview = node.running && node.remixPreviewUrl
+        && (node.telaCanvasPreview || /-tela-preview\.mp4(?:[?#]|$)/i.test(String(node.remixPreviewUrl)));
+    const liveFrame = isNativeTelaPreview
+        ? `<video class="remix-h3-live-frame" data-remix-media-key="${escapeAttr(`live:${node.remixProgressJobId || ''}`)}" src="${escapeAttr(node.remixPreviewUrl)}" autoplay muted loop playsinline preload="auto" aria-label="H3-tela 采样预览" style="display:block;width:100%;height:100%;object-fit:contain;background:#000"></video>`
+        : node.running && animFrames.length
         ? `<img class="remix-h3-live-frame" data-remix-media-key="${escapeAttr(`anim:${node.remixProgressJobId || ''}`)}" data-remix-anim="${escapeAttr(node.id)}" src="${escapeAttr(animFrames[0])}" alt="采样预览">`
         : node.running && node.remixPreviewUrl
-        ? (/-tela-preview\.mp4(?:[?#]|$)/i.test(String(node.remixPreviewUrl)) || node.telaCanvasPreview
-            ? `<video class="remix-h3-live-frame" data-remix-media-key="${escapeAttr(`live:${node.remixProgressJobId || ''}`)}" src="${escapeAttr(node.remixPreviewUrl)}" autoplay muted loop playsinline preload="auto" aria-label="H3-tela 采样预览" style="display:block;width:100%;height:100%;object-fit:contain;background:#000"></video>`
-            : `<img class="remix-h3-live-frame" data-remix-media-key="${escapeAttr(`live:${node.remixProgressJobId || ''}`)}" src="${escapeAttr(node.remixPreviewUrl)}" alt="采样预览">`)
+        ? `<img class="remix-h3-live-frame" data-remix-media-key="${escapeAttr(`live:${node.remixProgressJobId || ''}`)}" src="${escapeAttr(node.remixPreviewUrl)}" alt="采样预览">`
         : window.FeihouGenStatus ? `<div class="remix-h3-gen-loading" data-remix-media-key="genloader">${window.FeihouGenStatus.loadingHtml('正在采样', '')}</div>`
         : '<span class="remix-h3-loader" data-remix-media-key="loader"><i data-lucide="loader-2"></i></span>';
     const previewProgress = node.running
