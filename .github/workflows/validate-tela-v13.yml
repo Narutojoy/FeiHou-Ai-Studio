@@ -56,4 +56,4 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          git -C studio-2.5 apply --check "$env:GITHUB_WORKSPACE\FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch\studio-2.5-preview-bridge.patch"
+          git -C studio-2.5 apply --ignore-space-change --verbose --check "$env:GITHUB_WORKSPACE\FeiHou-3.9.0-H3-tela-pika-5plus1-v13-patch\studio-2.5-preview-bridge.patch"
