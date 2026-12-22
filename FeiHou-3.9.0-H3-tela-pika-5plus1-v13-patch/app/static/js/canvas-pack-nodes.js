@@ -987,10 +987,7 @@ function storyboardSubjectMap(text){
 function replaceStoryboardReferences(text,subjects,forDefinitions){
     return String(text||'')
         .replace(/<Subject\s*(\d+)>/gi,(_,n)=>subjects[Number(n)]?.label||`主体${n}`)
-        .replace(/<Picture\s*(\d+)>/gi,(_,n)=>{
-            const subject=subjects[Number(n)];
-            return forDefinitions?`参考图${n}`:(subject?.label||`参考图${n}`);
-        })
+        .replace(/<Picture\s*(\d+)>/gi,(_,n)=>`参考图${n}`)
         .replace(/<Video\s*(\d+)>/gi,(_,n)=>`视频参考${n}`)
         .replace(/<Audio\s*(\d+)>/gi,(_,n)=>`音频参考${n}`)
         .replace(/<\/?(?:Subject|Picture|Video|Audio)\s*\d+>/gi,'');
@@ -1091,12 +1088,12 @@ function composeBoardPrompt(node,row,refs,style){
     const subjects=storyboardSubjectMap(sourcePrompt);
     const shotGroups=splitSubshotGroups(sourcePrompt,subjects);
     let cells;
-    if(shotGroups.length>1){
+    if(shotGroups.length){
+        // 单 Shot 与多 Shot 使用同一套分配规则；任何格数不足都明确报错，不复制动作凑格。
         cells=fitShotGroups(shotGroups,n);
     }else{
-        const beats=shotGroups.length?shotGroups[0].moments:splitShotMoments(extractPromptSection(sourcePrompt,'detailed_description')||sourcePrompt,subjects);
+        const beats=splitShotMoments(extractPromptSection(sourcePrompt,'detailed_description')||sourcePrompt,subjects);
         cells=fitBeats(beats,n);
-        if(shotGroups.length===1)cells=cells.map(c=>`Shot ${shotGroups[0].shot}：${c}`);
     }
     const subjectText=Object.entries(subjects).map(([id,v])=>`主体${id}：${replaceStoryboardReferences(v.description,subjects,true)}`).join('；');
     const summaryText=extractPromptSection(sourcePrompt,'summary');
