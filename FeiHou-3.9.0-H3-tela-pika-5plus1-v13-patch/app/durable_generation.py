@@ -671,7 +671,7 @@ class JobStore:
                     preview_response = await client.get(preview_url, timeout=10)
                     if preview_response.status_code == 200:
                         image_bytes = preview_response.content
-                        if image_bytes.startswith(b'\\x89PNG\\r\\n\\x1a\\n'):
+                        if image_bytes.startswith(b'\x89PNG\r\n\x1a\n'):
                             filename = job['id'] + '-tela-preview.png'
                             target = Path(self.g['output_path_for'](filename, 'output'))
                             temp = target.with_suffix(target.suffix + '.part')
