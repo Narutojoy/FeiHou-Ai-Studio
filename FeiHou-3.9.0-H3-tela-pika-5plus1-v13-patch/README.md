@@ -12,13 +12,13 @@
 
 ## 需要同时更新
 
-- H3-tela Studio：在你现有的 Studio 2.5 安装目录中，仅应用本补丁附带的 `studio-2.5-preview-bridge.patch`。不要替换整个 `webui/server.py`，也不要下载或覆盖整个 Studio 包。
+- H3-tela Studio：在你现有的 Studio 2.5 安装目录中，仅应用本补丁附带的 `apply-studio-2.5-preview.ps1`。不要替换整个 `webui/server.py`，也不要下载或覆盖整个 Studio 包。
 - FeiHou：将本目录文件覆盖到 FeiHou 3.9.0 对应路径。
 
 本目录是 v12 的增量补丁，只包含本版新增/修改文件：
 - `app/durable_generation.py`
 - `app/static/js/canvas-pack-nodes.js`
-- `studio-2.5-preview-bridge.patch`（只修改 Studio 2.5 的预览适配层）
+- `apply-studio-2.5-preview.ps1`（只修改 Studio 2.5 的预览适配层，自动备份原文件）
 
 ## 注意
 
@@ -32,15 +32,15 @@
 
 1. 先备份现有 FeiHou 文件。
 2. 确认已经应用 v12 补丁；v13 是 v12 的增量补丁，不是完整替代包。
-3. 先关闭 Studio，并备份 `Studio 安装目录\webui\server.py`。用 PowerShell 设置两个实际路径并先检查补丁：
+3. 先关闭 Studio。用 PowerShell 设置 Studio 安装目录和脚本完整路径，先执行检查模式，再正式应用：
    ```powershell
    $Studio = "你的 H3-tela Studio 2.5 安装目录"
-   $Patch = "studio-2.5-preview-bridge.patch 的完整路径"
-   git -C $Studio apply --ignore-whitespace --check $Patch
+   $Script = "apply-studio-2.5-preview.ps1 的完整路径"
+   powershell -ExecutionPolicy Bypass -File $Script -StudioRoot $Studio -Check
    if ($LASTEXITCODE -ne 0) { throw "Studio 2.5 补丁不匹配，停止操作" }
-   git -C $Studio apply --ignore-space-change $Patch
+   powershell -ExecutionPolicy Bypass -File $Script -StudioRoot $Studio
    ```
-   补丁只改 `webui/server.py`；如果检查不通过，停止，不要强行覆盖。
+   脚本只修改 `webui/server.py`，并自动保留 `server.py.pre-v13.bak`；如果检查不通过，停止，不要强行覆盖。
 4. 重新启动 Studio 2.5，在设置中启用采样预览；确认仍然是原来的 Tela 0.5.25。
 5. 将本目录两个 `app` 文件覆盖到 FeiHou 3.9.0 对应目录。
 6. 强制刷新花果山画布页面；新建或重新生成一个 H3-tela 视频分镜任务即可测试采样预览。
