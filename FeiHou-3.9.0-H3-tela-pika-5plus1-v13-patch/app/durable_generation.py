@@ -651,11 +651,12 @@ class JobStore:
                     return
             if current and str(current.get('id') or '') == ident:
                 pct = current.get('tela_pct')
-                progress = max(0.0, min(0.99, float(pct) / 100.0)) if pct is not None else None
+                step = int(job.get('preview_step') or current.get('preview_step') or 0)
+                steps = int(job.get('preview_steps') or current.get('preview_steps') or 0)
+                progress = (max(0.0, min(0.99, float(pct) / 100.0)) if pct is not None else
+                            max(0.0, min(0.99, step / steps)) if step > 0 and steps > 0 else None)
                 stage = str(current.get('stage') or '正在生成')
                 progress_text = f' · {round(progress * 100)}%' if progress is not None else ''
-                step = int(current.get('preview_step') or 0)
-                steps = int(current.get('preview_steps') or 0)
                 step_text = f' · 采样 {step}/{steps} 步' if step > 0 and steps > 0 else ''
                 values = {'status': 'running', 'message': 'H3-tela · ' + stage + step_text + progress_text,
                           'progress_message': 'H3-tela · ' + stage + step_text + progress_text}
