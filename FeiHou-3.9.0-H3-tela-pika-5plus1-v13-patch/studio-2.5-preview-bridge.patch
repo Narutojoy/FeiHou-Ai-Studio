@@ -14,7 +14,7 @@ diff --git a/webui/server.py b/webui/server.py
 +                    temp.write(data)
 +                    temp_path = temp.name
 +                converted = subprocess.run(
-+                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-sseof", "-0.05",
++                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-sseof", "-0.2",
 +                     "-i", temp_path, "-frames:v", "1", "-f", "image2pipe",
 +                     "-vcodec", "png", "pipe:1"],
 +                    capture_output=True, timeout=15, creationflags=NOFLAGS)
