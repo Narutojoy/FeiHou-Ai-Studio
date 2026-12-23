@@ -1100,7 +1100,7 @@ function boardRowHtml(node,row){
     return `<div class="pk-row" data-row="${esc(row.id)}">
       <div class="pk-left"><div class="pk-head">${pickBox(node,row)}<span class="pk-idin pk-idfix" title="镜号（与分镜节点对应）">${esc(row.id)}</span><input class="pk-name" data-pk-field="title" value="${esc(row.title||'')}" placeholder="镜头标题" spellcheck="false">${gridSel}${styleSel}${refs}</div>
         <textarea class="pk-prompt" data-pk-field="prompt" spellcheck="false" aria-label="完整分镜提示词" placeholder="写这个镜头的完整分镜提示词，可直接修改">${esc(row.prompt||row.nl||row.action||'')}</textarea>
-        <div class="pk-dirty" ${row.fromPack&&packLinked(node)&&(row.prompt||'')!==(row.savedPrompt||'')?'':'hidden'}>已修改，还没保存到 HTML</div>
+        <div class="pk-dirty" ${row.fromPack&&packLinked(node)&&(row.prompt||'')!==(row.savedPrompt||'')?'':'hidden'}>已修改；重新载入会恢复制作包里的故事板提示词</div>
         <div class="pk-note">宫格图提示词由节点按上面的分镜内容自动拼写，${key?`本镜 ${layoutLabel(key)}（${boardLayoutOf(key,node.cellRatio).rows} 行 ${boardLayoutOf(key,node.cellRatio).cols} 列）`:'请先选宫格版式'}。</div>
         ${row.refWarning?`<div class="pk-file err">${esc(row.refWarning)}</div>`:''}</div>
       <div class="pk-right">${boxHtml(row)}
@@ -1128,7 +1128,7 @@ function boardBody(node){
     const actions=`${linkBar(node)}${fitToggle(node)}
         ${downstream(node,'pack-shots').length?'<button type="button" data-pk="sync-board" title="按连着的分镜节点补上新镜头、更新提示词（已生成的宫格图保留）">从分镜同步</button>':''}
         ${reloadButton(node)}
-        ${packLinked(node)?`<button type="button" data-pk="save-prompts" ${dirty?'':'disabled'} title="把修改过的分镜提示词写回制作包页面（prompt_zh，和分镜节点共用）">保存提示词到 HTML${dirty?`（${dirty}）`:''}</button>`:''}
+        ${packLinked(node)?'<span class="pk-note" title="故事板提示词只用于生图，不会覆盖 H3 视频提示词">故事板提示词独立于视频提示词</span>':''}
         ${pickButtons(node)}
         <button type="button" class="pk-primary pk-run" data-pk="${running?'stop':'run-all'}"><i data-lucide="${running?'square':'image'}" aria-hidden="true"></i><span>${running?(runs.get(node.id)?.stop?'正在收尾…':'停止排队'):runLabel(node,'一键生成宫格图')}</span></button>`;
     const noAssets=!upstream(node,'pack-assets').length?'<div class="pk-hint">提示：把资产节点连到故事板节点，宫格图会参考定稿的资产图（人物、机甲、场景外观更准）。</div>':'';
@@ -1140,7 +1140,7 @@ function boardBody(node){
 function boardRowFromShot(s,assetIds,cellRatio='16:9'){
     const id=String(s.id||'').trim();if(!id)return null;
     const refs=(Array.isArray(s.references)?s.references:(s.refs||[]).filter(r=>r.type==='asset').map(r=>r.id)).map(x=>String(x||'').trim()).filter(x=>x&&(!assetIds||assetIds.has(x)));
-    const prompt=String(s.prompt_zh||s.prompt||'');
+    const prompt=String(s.nl_prompt_zh||s.nl||s.board_prompt_zh||s.prompt_zh||s.prompt||'');
     // 没有宫格数（或不是数字）时按子镜数估算：≤4 个子镜 4 宫格，依次往上，最多 9 宫格。
     const grid=layoutKey(s.board_grid_count??s.gridCount,cellRatio)||layoutKey(Math.max(4,splitSubshots(prompt).length),cellRatio);
     return {id,title:String(s.title||''),grid,prompt,nl:String(s.nl_prompt_zh||s.nl||''),camera:String(s.camera||''),scene:String(s.scene||''),action:String(s.action||''),continuity:String(s.continuity||''),
@@ -1177,7 +1177,7 @@ async function createBoardForShots(shotsNode){
         const row=boardRowFromShot({...src,id:r.id,title:r.title||src.title,prompt_zh:r.prompt||src.prompt_zh,refs:r.refs,references:Array.isArray(src.references)?src.references:undefined,board_grid_count:src.board_grid_count??r.gridCount},assetIds,board.cellRatio);
         if(!row)continue;
         // 页面原文：读到了制作包页面就用页面里的分镜提示词，否则用分镜节点记下的原文（用于判断「未保存的修改」）。
-        if(shotsNode.pack){row.fromPack=true;row.savedPrompt=src.id?String(src.prompt_zh||src.prompt||''):String(r.savedPrompt??r.prompt??'');}
+        if(shotsNode.pack){row.fromPack=true;row.savedPrompt=row.prompt;}
         const c=makeImageChild(board,row);row.childId=c.id;board.rows.push(row);
     }
     nodes.push(board);
@@ -1238,8 +1238,8 @@ function syncBoardFromShots(board){
     pushUndo();let added=0,updated=0;
     for(const r of workRows(shots)){
         const ex=rowById(board,r.id);
-        if(ex){if((ex.prompt||'')!==(r.prompt||'')||(ex.title||'')!==(r.title||'')){ex.prompt=r.prompt||'';ex.title=r.title||ex.title;updated++;}continue;}
-        const row=boardRowFromShot({id:r.id,title:r.title,prompt_zh:r.prompt,refs:r.refs,gridCount:r.gridCount},assetIds,board.cellRatio);
+        if(ex){const nextPrompt=r.boardPrompt||r.prompt||'';if((ex.prompt||'')!==nextPrompt||(ex.title||'')!==(r.title||'')){ex.prompt=nextPrompt;ex.title=r.title||ex.title;updated++;}continue;}
+        const row=boardRowFromShot({id:r.id,title:r.title,nl_prompt_zh:r.boardPrompt,prompt_zh:r.prompt,refs:r.refs,gridCount:r.gridCount},assetIds,board.cellRatio);
         if(!row)continue;const c=makeImageChild(board,row);row.childId=c.id;board.rows.push(row);added++;
     }
     const order=workRows(shots).map(r=>r.id);
@@ -1451,6 +1451,7 @@ async function runAll(node,requestedRows=null){
     }
 }
 async function savePrompts(node){
+    if(node.type==='pack-board'){toast('故事板提示词不会写入 prompt_zh，以免覆盖 H3 视频提示词');return;}
     const rows=dirtyRows(node);
     if(!rows.length){toast('没有修改过的提示词');return;}
     if(rows.some(r=>!String(r.prompt||'').trim())){toast('提示词不能为空');return;}
@@ -1555,8 +1556,9 @@ async function reloadShots(node,project,ctx){
         seen.add(id);
         const row=rowById(node,id);
         if(!row){const fresh=await shotRowFromPack(sh,project,ctx,{drama,catalog});if(fresh){node.rows.push(fresh);added++;try{await attachPackVideo(node,fresh,sh,ctx);}catch(_){}}continue;}
-        const before=JSON.stringify([row.title,row.seconds,row.speech,row.prompt,row.refs,row.transition,row.contextFrames,row.gridCount]);
+        const before=JSON.stringify([row.title,row.seconds,row.speech,row.prompt,row.boardPrompt,row.refs,row.transition,row.contextFrames,row.gridCount]);
         const prompt=packStr(sh.prompt_zh)||packStr(sh.prompt)||packStr(sh.prompt_en);
+        row.boardPrompt=packStr(sh.nl_prompt_zh)||packStr(sh.nl)||packStr(sh.board_prompt_zh)||row.boardPrompt||'';
         const frames=normFrames(sh.continuation_frames??project.continuation_frames);
         row.title=packStr(sh.title);
         row.seconds=Number(sh.seconds)||row.seconds||5;
@@ -1573,7 +1575,7 @@ async function reloadShots(node,project,ctx){
         row.contextFrames=frames==='0+0'?'':frames;
         if(layoutKey(sh.board_grid_count))row.gridCount=Number(sh.board_grid_count);
         let gotVideo=false;try{gotVideo=await attachPackVideo(node,row,sh,ctx);}catch(_){}
-        if(gotVideo||JSON.stringify([row.title,row.seconds,row.speech,row.prompt,row.refs,row.transition,row.contextFrames,row.gridCount])!==before)updated++;
+        if(gotVideo||JSON.stringify([row.title,row.seconds,row.speech,row.prompt,row.boardPrompt,row.refs,row.transition,row.contextFrames,row.gridCount])!==before)updated++;
     }
     return {updated,added,...syncPackRows(node,shots.map(x=>packStr(x.id)).filter(Boolean),seen)};
 }
@@ -2477,7 +2479,7 @@ async function shotRowFromPack(s,project,{find,urlFor},{drama,catalog}){
     const prompt=str(s.prompt_zh)||str(s.prompt)||str(s.prompt_en);
     const frames=normFrames(s.continuation_frames??project.continuation_frames);
     const transition=frames==='0+0'?'cut':normTransition(s.transition??project.transition);
-    return {id,title:str(s.title),seconds:Number(s.seconds)||5,speech:str(s.speech)||(drama?str(s.sound_prompt):''),refs,prompt,savedPrompt:prompt,override:null,kind:'shot',fromPack:true,
+    return {id,title:str(s.title),seconds:Number(s.seconds)||5,speech:str(s.speech)||(drama?str(s.sound_prompt):''),refs,prompt,boardPrompt:str(s.nl_prompt_zh)||str(s.nl)||str(s.board_prompt_zh),savedPrompt:prompt,override:null,kind:'shot',fromPack:true,
         transition,contextFrames:frames==='0+0'?'':frames,...(layoutKey(s.board_grid_count)?{gridCount:Number(s.board_grid_count)}:{})};
 }
 async function buildNodesFromProject({project,root,title,pack,find,urlFor,uploadImage,str,x0,y0,created,drama,extra,sharedAssetNode,quiet}){
