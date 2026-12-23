@@ -982,46 +982,55 @@ function splitSubshots(text){
     return blocks.map(cleanBeat).filter(Boolean);
 }
 function splitStoryboardMoments(text,action,context={}){
-    // 以自然语言分镜为主线，按可见动作/状态变化拆格；不读取 H3 六段式 prompt_zh。
-    let body=String(text||'').trim();
-    if(!body)body=String(action||'').trim();
+    // 动作字段负责时间顺序；自然语言正文负责参考主体与视觉细节。H3 六段式 prompt_zh 不参与。
+    const nl=String(text||'').trim();
+    let body=String(action||'').trim()||nl;
     if(!body)return [];
+    // 纯镜头运动、灯光说明、声音说明不作为动作格；结束构图从 camera 字段单独提取。
     body=body.replace(/^竖幅?\s*\d+[:：]\d+\s*[^。！？]*[。！？]?\s*/,'');
-    // 结束构图是可见画面，应单独保留为最后一格；纯镜头运动则不进入逐格内容。
-    let ending='';
-    const endMatch=body.match(/(?:结束时|最终|最后)(?:镜头)?[^。！？；;]*?(?:中广景|中景|全景|完整入画|入画|停在)[^。！？；;]*/);
-    if(endMatch){ending=endMatch[0].replace(/^结束时|^最终|^最后/,'').trim();body=body.replace(endMatch[0],' ');}
-    body=body.replace(/(?:镜头|摄影机)(?:做|向|从|以|在|跟随)[^，,。！？；;]*[，,]?/g,' ');
+    body=body.replace(/(?:声音|音效|声场|音乐|配乐)(?:是|为|包括|：|:)[^。！？；;]*[。！？；;]?/g,' ');
     body=body.replace(/(?:光源|照明|灯光)(?:是|为|从|由|位于)[^。！？；;]*[。！？；;]?/g,' ');
-    // 逗号只用于划分动作子句，不直接把碎片交给模型；后面会补回省略的动作主体。
-    const clauses=body.split(/[，,：:；;。！？\n]+/).map(x=>x.trim()).filter(Boolean);
+    body=body.replace(/(?:镜头|摄影机)(?:做|向|从|以|在|跟随)[^，,。！？；;]*[，,]?/g,' ');
+    const camera=String(context.camera||'');
+    let ending='';
+    const endMatch=camera.match(/(?:结束时|结束在|结束于|最终停在|最终画面为|最后停在)[^。！？；;]*/);
+    if(endMatch)ending=endMatch[0].replace(/^(?:结束时|结束在|结束于|最终停在|最终画面为|最后停在)/,'').trim();
+    if(!ending){
+        const m=nl.match(/(?:结束时|结束在|结束于|最终停在|最后停在)[^。！？；;]*/);
+        if(m)ending=m[0].replace(/^(?:结束时|结束在|结束于|最终停在|最后停在)/,'').trim();
+    }
+    const clauses=body.split(/[，,；;。！？\n]+/).map(x=>x.trim()).filter(Boolean);
     const out=[];
     let subject='';
     const updateSubject=part=>{
-        const m=part.match(/@图片\d+\s*里的\s*([^，,。；;：:]+?)(?=(?:从|正|正在|向|把|将|沿|的右|的左|右前臂|左前臂|手臂|身体|站|走|跨|抽)|$)/);
-        if(m&&m[1])subject=m[1].trim();
-        else{
-            const n=part.match(/(?:阿蘅|义体杀手甲|杀手甲|杀手乙|轿厢|电梯)/);
-            if(n)subject=n[0];
-        }
+        const m=part.match(/(?:@图片\d+\s*里的\s*)?([^，,。；;：:]+?)(?=(?:从|正|正在|向|把|将|沿|的右|的左|右前臂|左前臂|手臂|身体|站|走|跨|抽|挥|不格挡|用|同时|随后|接着|然后)|$)/);
+        const known=part.match(/阿蘅|义体杀手甲|杀手甲|甲|乙/);
+        if(known)subject=known[0];
+        else if(m&&/阿蘅|杀手/.test(m[1]))subject=m[1].trim();
     };
     for(let part of clauses){
         part=part.replace(/^[，,。；;：:]+|[，,。；;：:]+$/g,'').trim();
-        if(part.length<5)continue;
-        if(/^(竖幅|真人写实电影画面|画幅|声音|音效|声场|音乐|配乐|镜头运动|镜头做|光源|灯光|侧机位|正面机位|俯拍|仰拍|从\s*@?图片\d+.*横看)/.test(part))continue;
-        // 声音可能嵌在动作句中，必须在子句层过滤，而不只过滤“声音是……”段落。
-        if(/声音|音效|声场|回声|声响|升调|摩擦声|出鞘的声音|绞盘的余响|压过/.test(part))continue;
-        if(/^(?:背后是|背景是|场景是|画面为|机位为)/.test(part))continue;
+        if(part.length<3)continue;
+        if(/声音|音效|声场|回声|声响|升调|摩擦声|出鞘的声音|撞击声|压过/.test(part))continue;
+        if(/^(?:竖幅|真人写实电影画面|画幅|光源|灯光|照明|镜头运动|镜头做|侧机位|正面机位|俯拍|仰拍|低机位|高机位|背景是|场景是|画面为|机位为)/.test(part))continue;
         if(/^(?:镜头|摄影机)/.test(part))continue;
-        // 将省略主语的连续动作补成完整句，避免“反手把……”这种孤立碎片。
-        if(subject&&/^(?:反手|随后|接着|然后|再|同时|并且|并|继续|他的|她的|其)/.test(part)){
-            if(/^他的/.test(part))part=subject+'的'+part.slice(2);
-            else if(/^她的/.test(part))part=subject+'的'+part.slice(2);
-            else if(/^其/.test(part))part=subject+part.slice(1);
+        // 楼层数字是明确的连续运动信息，按出现顺序拆成前后两段，而不是一格塞进一串数字。
+        const floors=part.match(/^(.*?(?:楼层数字|数字)[^：:]*)(?:[:：]\s*)(\d+(?:[、,，]\s*\d+){3,})$/);
+        if(floors){
+            const nums=floors[2].split(/[、,，]/).map(x=>x.trim()).filter(Boolean);
+            const mid=Math.ceil(nums.length/2);
+            out.push(floors[1]+'：'+nums.slice(0,mid).join('、')+'先后掠过');
+            out.push('随后楼层数字 '+nums.slice(mid).join('、')+'继续从画面旁掠过');
+            continue;
+        }
+        // 省略主语按最近一个明确人物补齐，保证每格都是完整可读的画面句。
+        if(subject&&/^(?:他的|她的|其|用|顺着|同时|随后|接着|然后|再|并|让|使|整个人|身体)/.test(part)){
+            if(/^他的/.test(part)||/^她的/.test(part)||/^其/.test(part))part=subject+part.slice(2);
+            else if(/^整个人/.test(part)||/^身体/.test(part))part=subject+part;
             else part=subject+part;
         }
         updateSubject(part);
-        // “逐节展开”本身包含连续过程：拆成中间展开态与完全展开态，不凭空添加新动作。
+        // “逐节/逐段展开”包含一个明确的中间展开态与完全展开态，可拆成两个连续关键帧。
         const unfold=part.match(/^(.*?)(沿[^，,]+)?(逐节|逐段|依次|分段)展开(?:成|为)(.+)$/);
         if(unfold){
             const who=unfold[1].trim(),along=String(unfold[2]||'').trim(),result=unfold[4].trim();
@@ -1029,15 +1038,23 @@ function splitStoryboardMoments(text,action,context={}){
             out.push((who?who:'')+(along?along:'')+'完全展开成'+result);
             continue;
         }
+        // 连续动作中的“用……”是上一动作的具体执行方式，合并成一个完整瞬间。
+        if(out.length&&/^用/.test(part)){out[out.length-1]+='，'+part;continue;}
         out.push(part);
     }
-    // 连续的刃缘点亮与反光属于同一个可见光效阶段，合并为一格，避免同一瞬间被拆成两格。
+    // 同一主体连续的姿态补充并入前一格，避免把“站着”与“手掌摊开”拆成两个近似画面。
+    for(let i=0;i<out.length-1;i++){
+        if(/(?:站在|站立|停在)/.test(out[i])&&/^(?:手掌|右手|左手|双手|手臂|身体)/.test(out[i+1])){
+            out.splice(i,2,out[i]+'，'+out[i+1]);i--;
+        }
+    }
+    // 刃缘点亮与青光反射属于同一个视觉效果阶段。
     for(let i=0;i<out.length-1;i++){
         if(/(?:刃的边缘|刃缘).*(?:亮起|点亮)/.test(out[i])&&/^(?:青光|蓝光|光芒).*(?:反射|映在)/.test(out[i+1])){
             out.splice(i,2,out[i]+'，'+out[i+1]);break;
         }
     }
-    if(ending)out.push('镜头最终构图：'+ending);
+    if(ending&&!out.some(x=>x.includes(ending)))out.push('镜头最终构图：'+ending);
     return out;
 }
 function fitBeats(beats,n){
