@@ -1056,7 +1056,7 @@ function splitStoryboardMoments(text,action,context={}){
     }
     // 从自然语言正文中提取 @图片N 与主体名称的对应关系，把引用补到 action 生成的格子里。
     const refMap=[];
-    const refRe=/@图片(\d+)\s*(?:里的|里)?\s*([^，,。；;：:]+?)(?=(?:从|正|正在|把|将|沿|侧身|右手|左手|挥|抬|跨|抽|外侧|横看|$))/g;
+    const refRe=/@图片(\d+)\s*(?:里的|里)?\s*(?:那把|那口)?\s*([^，,。；;：:]+?)(?=(?:从|正|正在|把|将|沿|侧身|站在|站|不格挡|用|右手|左手|挥|抬|跨|抽|外侧|横看|的刀背|的肩颈|$))/g;
     let rm;while((rm=refRe.exec(nl))!==null){const alias=rm[2].replace(/^(?:那把|那口|那个|那名)/,'').trim();if(alias.length>=2)refMap.push({id:rm[1],alias});}
     for(let i=0;i<out.length;i++){
         const beat=out[i],ids=[];
