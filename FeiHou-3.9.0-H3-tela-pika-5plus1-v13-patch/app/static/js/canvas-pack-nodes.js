@@ -1111,7 +1111,7 @@ function boardRefs(node,row){
     }
     return {refs,missing};
 }
-// 宫格图通用提示词 + 本镜内容（不在界面上显示）。
+// 宫格图通用提示词 + 本镜内容；页面预览与实际生成共用 composeBoardPrompt。
 function composeBoardPrompt(node,row,refs,style){
     const cell=node.cellRatio||'16:9';
     const {rows,cols,sheet,n}=boardLayoutOf(row.grid,cell);
@@ -1186,7 +1186,7 @@ function boardPreviewContent(node,row){
     try{
         const e=boardEffective(node,row),{refs,missing}=boardRefs(node,row);
         const built=composeBoardPrompt(node,row,refs,e.style);
-        const hasExplicit=/\\[Shot\\s*\\d+\\]/i.test(String(row.prompt||''));
+        const hasExplicit=/\[Shot\s*\d+\]/i.test(String(row.prompt||''));
         const source=hasExplicit?splitSubshots(row.prompt):[];
         const beats=hasExplicit&&source.length?source:splitStoryboardMoments(row.prompt,row.action,row);
         const cells=fitBeats(beats,built.n);
