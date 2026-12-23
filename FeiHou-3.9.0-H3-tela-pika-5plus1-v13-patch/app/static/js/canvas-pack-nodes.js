@@ -1976,7 +1976,7 @@ function bind(el,node){
             case 'link':linkFolder(node);break;
             case 'fit':node.fit=fitMode(node)==='expanded'?'collapsed':'expanded';delete node._fitH;render();break;
             case 'follow-all':pushUndo();(node.rows||[]).forEach(r=>{r.override=null;});render();scheduleSave();break;
-            case 'copy-board-prompt':if(row){try{const e=boardEffective(node,row),built=composeBoardPrompt(node,row,boardRefs(node,row).refs,e.style);if(navigator.clipboard?.writeText){navigator.clipboard.writeText(built.prompt).then(()=>toast('已复制最终拼接提示词')).catch(()=>toast('复制失败，请选中预览文本手动复制'));}else toast('当前环境不支持一键复制，请选中预览文本手动复制');}catch(err){toast(err.message||String(err));}}break;
+            case 'copy-board-prompt':if(row){try{const e=boardEffective(node,row),built=composeBoardPrompt(node,row,boardRefs(node,row).refs,e.style);const fallback=()=>{const ta=document.createElement('textarea');ta.value=built.prompt;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy');}catch(_){}ta.remove();toast(ok?'已复制最终拼接提示词':'复制失败，请选中预览文本手动复制');};if(navigator.clipboard?.writeText){navigator.clipboard.writeText(built.prompt).then(()=>toast('已复制最终拼接提示词')).catch(fallback);}else fallback();}catch(err){toast(err.message||String(err));}}break;
             case 'run':if(row)runOne(node,row);break;
             case 'cancel-queued':if(row)cancelQueuedRow(node,row);break;
             case 'cancel':if(row){const c=childOf(row);if(c)cancelSmartNodeWaiting(c);if(!busy(row)){row.queued=false;row.error='';}render();}break;
