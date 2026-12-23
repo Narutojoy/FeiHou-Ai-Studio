@@ -1059,8 +1059,16 @@ function splitStoryboardMoments(text,action,context={}){
     const refRe=/@图片(\d+)\s*(?:里的|里)?\s*([^，,。；;：:]+?)(?=(?:从|正|正在|把|将|沿|侧身|右手|左手|挥|抬|跨|抽|外侧|横看|$))/g;
     let rm;while((rm=refRe.exec(nl))!==null){const alias=rm[2].replace(/^(?:那把|那口|那个|那名)/,'').trim();if(alias.length>=2)refMap.push({id:rm[1],alias});}
     for(let i=0;i<out.length;i++){
-        const hit=refMap.find(x=>{const short=x.alias.replace(/^义体/,'').replace(/^铁锈/,'');return out[i].includes(x.alias)||out[i].includes(short);});
-        if(hit&&!out[i].includes('@图片'+hit.id))out[i]='@图片'+hit.id+' 参考主体：'+out[i];
+        const beat=out[i],ids=[];
+        for(const x of refMap){
+            const short=x.alias.replace(/^义体/,'').replace(/^铁锈/,'');
+            if(beat.includes(x.alias)||beat.includes(short))ids.push(x.id);
+            else if(/杀手甲|义体/.test(x.alias)&&/(?:刃臂|右前臂|复合刃|导能缝|刃的边缘)/.test(beat))ids.push(x.id);
+            else if(/轿厢/.test(x.alias)&&/(?:轿厢|平台|电梯井)/.test(beat))ids.push(x.id);
+            else if(/黑铁刀/.test(x.alias)&&/(?:刀背|黑铁刀|抽刀|刀身)/.test(beat))ids.push(x.id);
+        }
+        const unique=[...new Set(ids)];
+        if(unique.length&&!/@图片\\d+/.test(beat))out[i]=unique.map(id=>'@图片'+id).join(' ')+' '+beat;
     }
     // 刃缘点亮与青光反射属于同一个视觉效果阶段。
     for(let i=0;i<out.length-1;i++){
