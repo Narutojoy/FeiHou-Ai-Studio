@@ -1119,7 +1119,7 @@ function composeBoardPrompt(node,row,refs,style){
         :'Storyboard "'+title+'"; '+sheet+', '+rows+'×'+cols+' panels in reading order, each '+cell+', thin white gutters, numbered 1–'+n+'; no other text.';
     const cameraInfo=[
         row.scene&&'Setting: '+shortText(row.scene,160)+'.',
-        row.camera&&'Camera reference (not fixed for every panel): '+shortText(row.camera,160)+'.',
+        row.camera&&'Camera guide: '+shortText(row.camera,160)+'.',
         row.continuity&&'Continuity: '+shortText(row.continuity,160)+'.'
     ].filter(Boolean).join(' ');
     const panelText=cells.map((c,i)=>{
