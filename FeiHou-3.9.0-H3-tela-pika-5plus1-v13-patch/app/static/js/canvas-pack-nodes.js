@@ -1068,7 +1068,7 @@ function splitStoryboardMoments(text,action,context={}){
             else if(/黑铁刀/.test(x.alias)&&/(?:刀背|黑铁刀|抽刀|刀身)/.test(beat))ids.push(x.id);
         }
         const unique=[...new Set(ids)];
-        if(unique.length&&!/@图片\\d+/.test(beat))out[i]=unique.map(id=>'@图片'+id).join(' ')+' '+beat;
+        if(unique.length&&!/@图片\d+/.test(beat))out[i]=unique.map(id=>'@图片'+id).join(' ')+' '+beat;
     }
     // 刃缘点亮与青光反射属于同一个视觉效果阶段。
     for(let i=0;i<out.length-1;i++){
