@@ -1182,6 +1182,21 @@ async function boardExecute(node,row){
     // 记住每张图的版式和画风（重新挑选历史图时，文件名跟着这张图走）。
     row.genMeta={...(row.genMeta||{}),[latest.url]:{grid:key,style:e.style}};
 }
+function boardPreviewContent(node,row){
+    try{
+        const e=boardEffective(node,row),{refs,missing}=boardRefs(node,row);
+        const built=composeBoardPrompt(node,row,refs,e.style);
+        const hasExplicit=/\\[Shot\\s*\\d+\\]/i.test(String(row.prompt||''));
+        const source=hasExplicit?splitSubshots(row.prompt):[];
+        const beats=hasExplicit&&source.length?source:splitStoryboardMoments(row.prompt,row.action,row);
+        const cells=fitBeats(beats,built.n);
+        const missingHtml=missing.length?'<div class="pk-file err">以下参考资产尚未定稿，本次生成不会带入：'+esc(missing.join('、'))+'</div>':'';
+        const beatHtml='<div class="pk-note">逐格拆解 · '+cells.length+' / '+built.n+' 格</div><ol class="pk-board-beats">'+cells.map((x,i)=>'<li><b>格 '+(i+1)+'：</b>'+esc(x)+'</li>').join('')+'</ol>';
+        return missingHtml+beatHtml+'<div class="pk-note">最终发送给生图模型的完整提示词</div><pre class="pk-board-prompt-text">'+esc(built.prompt)+'</pre><div class="pk-acts"><button type="button" data-pk="copy-board-prompt">复制完整提示词</button></div>';
+    }catch(err){
+        return '<div class="pk-file err">暂时无法拼接提示词：'+esc(err?.message||String(err))+'</div>';
+    }
+}
 function boardRowHtml(node,row){
     const b=busy(row),o=row.override||{};
     const key=layoutKey(row.grid,node.cellRatio);
@@ -1189,11 +1204,13 @@ function boardRowHtml(node,row){
     const gridSel=`<select data-pk-field="grid" title="本镜故事板的宫格版式（行×列）">${BOARD_LAYOUTS.map(l=>`<option value="${l.key}" ${l.key===key?'selected':''}>${layoutLabel(l.key)}</option>`).join('')}${key?'':'<option value="" selected>选择宫格版式</option>'}</select>`;
     const styleSel=`<span class="pk-board-style">${selectHtml('data-pk-row="style" aria-label="画风" title="选择画风"',SHOT_BOARD_STYLES,o.style||'',{follow:true,followLabel:'画风·批量跟随',label:x=>`画风·${x.label}`})}</span>`;
     const chosenMeta=row.genMeta?.[row.chosenUrl];
+    const boardPreview=boardPreviewContent(node,row);
     return `<div class="pk-row" data-row="${esc(row.id)}">
       <div class="pk-left"><div class="pk-head">${pickBox(node,row)}<span class="pk-idin pk-idfix" title="镜号（与分镜节点对应）">${esc(row.id)}</span><input class="pk-name" data-pk-field="title" value="${esc(row.title||'')}" placeholder="镜头标题" spellcheck="false">${gridSel}${styleSel}${refs}</div>
         <textarea class="pk-prompt" data-pk-field="prompt" spellcheck="false" aria-label="完整分镜提示词" placeholder="写这个镜头的完整分镜提示词，可直接修改">${esc(row.prompt||row.nl||row.action||'')}</textarea>
         <div class="pk-dirty" ${row.fromPack&&packLinked(node)&&(row.prompt||'')!==(row.savedPrompt||'')?'':'hidden'}>已修改；重新载入会恢复制作包里的故事板提示词</div>
         <div class="pk-note">宫格图提示词由节点按上面的分镜内容自动拼写，${key?`本镜 ${layoutLabel(key)}（${boardLayoutOf(key,node.cellRatio).rows} 行 ${boardLayoutOf(key,node.cellRatio).cols} 列）`:'请先选宫格版式'}。</div>
+        <details class="pk-board-preview"><summary>查看最终拼接提示词与逐格拆解</summary><div class="pk-board-preview-content" data-board-preview-content>${boardPreview}</div></details>
         ${row.refWarning?`<div class="pk-file err">${esc(row.refWarning)}</div>`:''}</div>
       <div class="pk-right">${boxHtml(row)}
         <div class="pk-set pk-board-set">
@@ -1959,6 +1976,7 @@ function bind(el,node){
             case 'link':linkFolder(node);break;
             case 'fit':node.fit=fitMode(node)==='expanded'?'collapsed':'expanded';delete node._fitH;render();break;
             case 'follow-all':pushUndo();(node.rows||[]).forEach(r=>{r.override=null;});render();scheduleSave();break;
+            case 'copy-board-prompt':if(row){try{const e=boardEffective(node,row),built=composeBoardPrompt(node,row,boardRefs(node,row).refs,e.style);if(navigator.clipboard?.writeText){navigator.clipboard.writeText(built.prompt).then(()=>toast('已复制最终拼接提示词')).catch(()=>toast('复制失败，请选中预览文本手动复制'));}else toast('当前环境不支持一键复制，请选中预览文本手动复制');}catch(err){toast(err.message||String(err));}}break;
             case 'run':if(row)runOne(node,row);break;
             case 'cancel-queued':if(row)cancelQueuedRow(node,row);break;
             case 'cancel':if(row){const c=childOf(row);if(c)cancelSmartNodeWaiting(c);if(!busy(row)){row.queued=false;row.error='';}render();}break;
@@ -2035,14 +2053,18 @@ function bind(el,node){
     });
     root.addEventListener('input',e=>{
         const t=e.target;
-        if(t.dataset.pkField!=='prompt')return;
+        if(!['prompt','title'].includes(t.dataset.pkField))return;
         const rowEl=t.closest('[data-row]'),row=rowById(node,rowEl?.dataset.row);
         if(!row)return;
-        row.prompt=t.value;
-        const c=childOf(row);if(c&&!isH3Child(c)){c.promptDraftText=t.value;c.promptDraftHtml=escapeHtml(t.value);}
-        const d=rowEl.querySelector('.pk-dirty');if(d)d.hidden=!(row.fromPack&&packLinked(node)&&(row.prompt||'')!==(row.savedPrompt||''));
-        const n=dirtyRows(node).length,save=root.querySelector('[data-pk="save-prompts"]');
-        if(save){save.disabled=!n;save.textContent='保存提示词到 HTML'+(n?`（${n}）`:'');}
+        if(t.dataset.pkField==='prompt'){
+            row.prompt=t.value;
+            const c=childOf(row);if(c&&!isH3Child(c)){c.promptDraftText=t.value;c.promptDraftHtml=escapeHtml(t.value);}
+            const d=rowEl.querySelector('.pk-dirty');if(d)d.hidden=!(row.fromPack&&packLinked(node)&&(row.prompt||'')!==(row.savedPrompt||''));
+            const n=dirtyRows(node).length,save=root.querySelector('[data-pk="save-prompts"]');
+            if(save){save.disabled=!n;save.textContent='保存提示词到 HTML'+(n?`（${n}）`:'');}
+        }else row.title=t.value;
+        const preview=rowEl.querySelector('[data-board-preview-content]');
+        if(preview)preview.innerHTML=boardPreviewContent(node,row);
         scheduleSave();
     });
 }
