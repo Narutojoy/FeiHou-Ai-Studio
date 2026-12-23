@@ -998,7 +998,7 @@ function splitStoryboardMoments(text,action,context={}){
     const out=[];
     let subject='';
     const updateSubject=part=>{
-        const m=part.match(/@图片\d+\s*里的\s*([^，,。；;：:]+?)(?=(?:从|正|正在|向|把|将|沿|的|手|身体|站|走|跨|抽)|$)/);
+        const m=part.match(/@图片\d+\s*里的\s*([^，,。；;：:]+?)(?=(?:从|正|正在|向|把|将|沿|的右|的左|右前臂|左前臂|手臂|身体|站|走|跨|抽)|$)/);
         if(m&&m[1])subject=m[1].trim();
         else{
             const n=part.match(/(?:阿蘅|义体杀手甲|杀手甲|杀手乙|轿厢|电梯)/);
@@ -1022,12 +1022,11 @@ function splitStoryboardMoments(text,action,context={}){
         }
         updateSubject(part);
         // “逐节展开”本身包含连续过程：拆成中间展开态与完全展开态，不凭空添加新动作。
-        const unfold=part.match(/^(.*?)(?:沿[^，,]+)?(?:逐节|逐段|依次|分段)展开(?:成|为)(.+)$/);
+        const unfold=part.match(/^(.*?)(沿[^，,]+)?(逐节|逐段|依次|分段)展开(?:成|为)(.+)$/);
         if(unfold){
-            const who=unfold[1].trim();
-            const result=unfold[2].trim();
-            out.push((who?who+' ':'')+'沿结构缝隙开始逐节展开，复合刃处于展开过程中的中间状态');
-            out.push((who?who+' ':'')+'完全展开成'+result);
+            const who=unfold[1].trim(),along=String(unfold[2]||'').trim(),result=unfold[4].trim();
+            out.push((who?who:'')+(along?along:'')+'开始逐节展开，复合刃处于展开过程中的中间状态');
+            out.push((who?who:'')+(along?along:'')+'完全展开成'+result);
             continue;
         }
         out.push(part);
