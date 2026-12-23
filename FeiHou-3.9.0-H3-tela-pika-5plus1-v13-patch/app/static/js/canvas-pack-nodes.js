@@ -1135,7 +1135,7 @@ function composeBoardPrompt(node,row,refs,style){
         retention&&'Preserve identity, design, clothing, props and state: '+retention+'.',
         cameraInfo,
         'Style: '+styleText,
-        'One distinct edited shot per panel; vary angle and framing (wide, medium, close-up, insert). Preserve identity, props, geography, screen direction, action and lighting across cuts; obey the 180-degree rule unless motivated. Show a distinct action or consequence in every panel. '+panelText
+        'Distinct shot per panel; vary shot size and angle. Preserve identity, props, geography, screen direction, action and lighting across cuts; follow the 180-degree rule unless crossing is motivated. Each panel shows a distinct action or result. '+panelText
     ].filter(Boolean);
     const prompt=parts.join(' ').replace(/\s+/g,' ').trim();
     if(prompt.length>BOARD_PROMPT_LIMIT){
