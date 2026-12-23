@@ -1087,7 +1087,7 @@ function imagePromptReferences(text,subjects){
         .replace(/<Picture\s*(\d+)>/gi,(_,n)=>'<Picture '+n+'>')
         .replace(/<Video\s*\d+>/gi,'')
         .replace(/<Audio\s*\d+>/gi,'')
-        .replace(/<\/?(?:Subject|Picture|Video|Audio)\s*\d+>/gi,'')
+        .replace(/<\/?(?:Subject|Video|Audio)\s*\d+>/gi,'')
         .replace(/\s+/g,' ').trim();
 }
 function composeBoardPrompt(node,row,refs,style){
