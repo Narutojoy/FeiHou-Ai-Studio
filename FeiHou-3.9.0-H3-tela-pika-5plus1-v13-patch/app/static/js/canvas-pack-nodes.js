@@ -1112,14 +1112,14 @@ function composeBoardPrompt(node,row,refs,style){
     }).join(' ');
     const styleText=style==='color'
         ?'Cinematic color concept art; clear lighting direction, controlled contrast, and readable material, light, and texture.'+(node.colorRules?' Color direction: '+shortText(node.colorRules,220)+'.':'')
-        :'Black-ink line art on pure white; clear contour, structural and perspective lines with restrained line weight and sparse motion marks. Monochrome only; no gray, shading, hatching, gradients, filled masses, photorealism or painterly rendering. Prioritize readable framing, perspective and physical action.';
+        :'Black-ink monochrome line art on white; clear contours, perspective and physical action, restrained line weight. No gray tones, shading or painterly rendering.';
     const title=(row.id||'')+(row.title?' — '+row.title:'');
     const layout=n===1
-        ?'Storyboard keyframe for "'+title+'"; pre-production camera, composition and blocking. Canvas '+cell+'.'
-        :'Storyboard sheet "'+title+'" for pre-production. Canvas '+sheet+': '+rows+' rows × '+cols+' columns, '+n+' equal panels, read left-to-right then top-to-bottom. Each panel '+cell+', thin white gutters and narrow outer margin. Number panels 1–'+n+' at upper-left; no other text, captions, logos or watermark.';
+        ?'Storyboard keyframe "'+title+'". Canvas '+cell+'.'
+        :'Storyboard sheet "'+title+'". Canvas '+sheet+': '+rows+'×'+cols+' equal panels, read left-to-right then top-to-bottom; each '+cell+', thin white gutters, numbers 1–'+n+' at upper-left; no other text or logos.';
     const cameraInfo=[
         row.scene&&'Setting: '+shortText(row.scene,160)+'.',
-        row.camera&&'Overall camera reference (not a locked viewpoint for every panel): '+shortText(row.camera,160)+'.',
+        row.camera&&'Camera reference (not fixed for every panel): '+shortText(row.camera,160)+'.',
         row.continuity&&'Continuity: '+shortText(row.continuity,160)+'.'
     ].filter(Boolean).join(' ');
     const panelText=cells.map((c,i)=>{
@@ -1135,7 +1135,7 @@ function composeBoardPrompt(node,row,refs,style){
         retention&&'Preserve identity, design, clothing, props and state: '+retention+'.',
         cameraInfo,
         'Style: '+styleText,
-        'Treat every numbered panel as a separate edited shot, not adjacent frames from one continuous locked-off take. Give each shot its own motivated camera setup, framing and angle suited to its action; vary wide, medium, close-up and insert views rather than repeating near-identical compositions. Preserve character identity, prop design, geography, screen direction, action continuity and lighting logic across cuts. Respect the 180-degree rule unless a motivated axis-crossing shot is clearly shown. Every shot must depict a different visible action or consequence. '+panelText
+        'Each panel is a distinct edited shot with its own motivated angle and framing; vary wide, medium, close-up and insert views. Keep character identity, props, geography, screen direction, action continuity and lighting consistent across cuts. Maintain the 180-degree rule unless a motivated crossing is shown. Every panel must show a distinct visible action or consequence. '+panelText
     ].filter(Boolean);
     const prompt=parts.join(' ').replace(/\s+/g,' ').trim();
     if(prompt.length>BOARD_PROMPT_LIMIT){
