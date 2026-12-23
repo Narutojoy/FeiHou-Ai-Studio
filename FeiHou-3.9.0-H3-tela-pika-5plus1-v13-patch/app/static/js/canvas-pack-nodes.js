@@ -1159,7 +1159,7 @@ function boardRowFromShot(s,assetIds,cellRatio='16:9'){
     const prompt=String(s.nl_prompt_zh||s.nl||s.board_prompt_zh||'');
     const boardBrief=String(s.board_prompt_zh||'');
     // 没有宫格数（或不是数字）时按子镜数估算：≤4 个子镜 4 宫格，依次往上，最多 9 宫格。
-    const grid=layoutKey(s.board_grid_count??s.gridCount,cellRatio)||layoutKey(Math.max(4,splitSubshots(prompt).length),cellRatio);
+    const grid=layoutKey(s.board_grid_count??s.gridCount,cellRatio)||layoutKey(Math.max(4,splitStoryboardMoments(prompt,s.action).length),cellRatio);
     return {id,title:String(s.title||''),grid,prompt,nl:String(s.nl_prompt_zh||s.nl||''),boardBrief,camera:String(s.camera||''),scene:String(s.scene||''),action:String(s.action||''),continuity:String(s.continuity||''),
         referenceIds:[...new Set(refs)],kind:'board',override:null};
 }
