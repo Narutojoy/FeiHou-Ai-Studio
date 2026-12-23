@@ -935,7 +935,7 @@ async function shotExecute(node,row){
 }
 
 /* ================= 故事板节点（宫格故事板） =================
- * 每个分镜一行：先按 [Shot k] 分组，再把需要展示的动作阶段编排为独立的分镜拍摄镜头；每格使用独立机位/景别，不把整张宫格锁成同一摄影机连续拍摄。
+ * 每个分镜一行：按分镜提示词里的 [Shot k] 子镜拆出关键瞬间，拼成 N 宫格故事板，在花算力生成视频之前先核对机位、构图和动作。
  * 宫格图提示词（版式 + 画风 + 一致性 + 逐格内容）由节点现场拼出、不显示给用户；用户选择宫格数、默认画风，也可以给每一镜单独选择「单色线稿 / 彩色」。
  * 数据契约见制作包交接文档「宫格故事板」：页面只提供每镜的 board_grid_count（1/2/4/6/8/9/12/16）。 */
 // 只有这 5 种版式：4 宫格 2×2、6 宫格 2×3、8 宫格 2×4 / 4×2、9 宫格 3×3（写法均为「行×列」）。
@@ -965,101 +965,38 @@ function nearestRatio(v){
     return best;
 }
 // 去掉 H3 / Seedance 提示词里的结构标记，只留能直接读的画面描述（交接文档 split_subshots）。
-function extractPromptSection(text,name){
-    const source=String(text||'');
-    const re=new RegExp('(?:^|\\n)\\s*'+name+'\\s*[:：]\\s*([\\s\\S]*?)(?=\\n\\s*[a-z][a-z0-9_]*\\s*[:：]|$)','i');
-    const m=source.match(re);
-    return m?m[1].trim():'';
-}
-function storyboardSubjectMap(text){
-    const section=extractPromptSection(text,'subject_definitions');
-    const chunks=section.split(/(?=<Subject\s*\d+>)/i).map(x=>x.trim()).filter(Boolean);
-    const map={};
-    for(const chunk of chunks){
-        const m=chunk.match(/^<Subject\s*(\d+)>\s*(?:is|:)?\s*([\s\S]*)$/i);
-        if(!m)continue;
-        const id=Number(m[1]),description=m[2].trim();
-        const labelMatch=description.match(/^((?:the|a|an)\s+.+?)(?=\s+in\s+<Picture|\s*,|\s+with\b|$)/i);
-        map[id]={description,label:labelMatch?labelMatch[1].trim():`主体${id}`};
-    }
-    return map;
-}
-function replaceStoryboardReferences(text,subjects,forDefinitions){
-    return String(text||'')
-        .replace(/<Subject\s*(\d+)>/gi,(_,n)=>subjects[Number(n)]?.label||`主体${n}`)
-        .replace(/<Picture\s*(\d+)>/gi,(_,n)=>`参考图${n}`)
-        .replace(/<Video\s*(\d+)>/gi,(_,n)=>`视频参考${n}`)
-        .replace(/<Audio\s*(\d+)>/gi,(_,n)=>`音频参考${n}`)
-        .replace(/<\/?(?:Subject|Video|Audio)\s*\d+>/gi,'');
-}
-function cleanBeat(t,subjects){
-    return replaceStoryboardReferences(String(t||'')
+function cleanBeat(t){
+    return String(t||'')
         .replace(/^\s*\[Shot\s*\d+\]\s*/i,'')
         .replace(/\bAt\s+\d{1,2}:\d{2}(?:\.\d{1,3})?\s*[,，]?\s*/gi,'')
+        .replace(/<\/?(?:Subject|Picture|Video|Audio)\s*\d+>/gi,'')
         .replace(/@(?:图片|视频|音频)\d+/g,'')
-        .replace(/[→⇒]\s*(?:硬切|接续|切到|转场)[^\n]*$/,''),subjects,false)
+        .replace(/[→⇒]\s*(?:硬切|接续|切到|转场)[^\n]*$/,'')
         .replace(/\s+/g,' ').trim();
 }
-// 将一个 [Shot N] 内部的连续动作拆成宫格关键瞬间；保留动态解析出的主体和参考图语义。
-function splitShotMoments(text,subjects){
-    let body=String(text||'').replace(/^\s*\[Shot\s*\d+\]\s*/i,'');
-    body=body.replace(/\s*A female narrator\s*\([^)]*\)[\s\S]*?(?=\s*The camera|\s*Her hand|$)/gi,' ')
-             .replace(/\s*\b(?:A male narrator|A narrator|The narrator)\s*\([^)]*\)[\s\S]*?(?=\s*The camera|\s*The shot|$)/gi,' ')
-             .replace(/<d>\s*\[[^\]]+\]\s*[\s\S]*?<\/d>/gi,' ');
-    body=body.replace(/\s+/g,' ').trim();
-    if(!body)return [];
-    const sentences=body.split(/(?<=[。！？.!?])\s*/).map(x=>x.trim()).filter(x=>x.length>=6);
-    return sentences.map(x=>cleanBeat(x,subjects)).filter(Boolean);
-}
-function splitSubshotGroups(text,subjects){
+function splitSubshots(text){
     text=String(text||'');
     if(!text.trim())return [];
-    const body=extractPromptSection(text,'detailed_description');
-    if(!body)return [];
+    const m=text.match(/detailed_description\s*[:：]([\s\S]*?)(?=\n\s*[a-z_]+\s*[:：]|$)/i);
+    const body=m?m[1]:text;
     const blocks=body.split(/(?=\[Shot\s*\d+\])/i).map(b=>b.trim()).filter(b=>/^\[Shot\s*\d+\]/i.test(b));
-    return blocks.map(block=>{
-        const m=block.match(/^\[Shot\s*(\d+)\]/i);
-        return {shot:Number(m?.[1]||0),moments:splitShotMoments(block,subjects)};
-    }).filter(group=>group.moments.length);
-}
-function fitShotGroups(groups,n){
-    if(!groups.length)throw new Error('没有提取到带 Shot 编号的画面内容，请检查 detailed_description');
-    if(groups.length>n)throw new Error(`当前有 ${groups.length} 个独立 Shot，但只有 ${n} 格；无法保证每个镜头都被呈现，请增加宫格数或减少镜头数。`);
-    const total=groups.reduce((sum,g)=>sum+g.moments.length,0);
-    if(total<n)throw new Error(`当前 ${groups.length} 个 Shot 只能提取出 ${total} 个不同关键瞬间，少于所选 ${n} 宫格。请补充动作阶段或减少宫格数。`);
-    const counts=groups.map(()=>1);
-    for(let left=n-groups.length;left>0;left--){
-        let best=-1,bestScore=-1;
-        for(let i=0;i<groups.length;i++){
-            const capacity=groups[i].moments.length-counts[i];
-            if(capacity<=0)continue;
-            const score=groups[i].moments.length/counts[i];
-            if(score>bestScore){best=i;bestScore=score;}
-        }
-        if(best<0)break;
-        counts[best]++;
-    }
-    const cells=[];
-    groups.forEach((group,index)=>{
-        const count=counts[index],moments=group.moments;
-        for(let k=0;k<count;k++){
-            const start=Math.floor(k*moments.length/count),end=Math.floor((k+1)*moments.length/count);
-            const content=moments.slice(start,end).join('；');
-            cells.push(`Shot ${group.shot}：${content}`);
-        }
-    });
-    return cells;
+    return blocks.map(cleanBeat).filter(Boolean);
 }
 function fitBeats(beats,n){
     beats=beats.filter(Boolean);
-    if(!beats.length)throw new Error('没有提取到可用的画面关键瞬间，请检查分镜详细描述');
+    if(!beats.length)beats=['（沿用本镜动作描述）'];
     if(beats.length===n)return beats;
     if(beats.length>n){
-        // 超出格数时按时间顺序分段合并，完整保留动作链，不跳过首尾。
-        const out=[];for(let i=0;i<n;i++){const a=Math.floor(i*beats.length/n),b=Math.floor((i+1)*beats.length/n);out.push(beats.slice(a,b).join('；'));}return out;
+        // 超出：首末帧保留，中间均匀抽样；被跳过的相邻子镜合并进前一格，动作不丢。
+        if(n===1)return [beats.join('；')];
+        const idx=Array.from({length:n},(_,i)=>Math.round(i*(beats.length-1)/(n-1)));
+        return idx.map((start,i)=>{const end=i<n-1?idx[i+1]:beats.length;return beats.slice(start,Math.max(start+1,end)).join('；');});
     }
-    // 不足时绝不复制/伪造过渡格，避免多个宫格生成近似画面。
-    throw new Error(`当前分镜只能提取出 ${beats.length} 个不同关键瞬间，少于所选 ${n} 宫格。请在该 Shot 的动作描述中补充时间上不同的动作阶段，或减少宫格数。`);
+    // 不足：在相邻关键瞬间之间补「过渡」格，最后再强调结尾。
+    const out=[];const extra=n-beats.length;
+    beats.forEach((b,i)=>{out.push(b);const add=Math.floor(extra/beats.length)+(i<extra%beats.length?1:0);
+        for(let k=0;k<add;k++)out.push(i<beats.length-1?'（过渡）从「'+shortText(b,40)+'」过渡到「'+shortText(beats[i+1],40)+'」之间的瞬间':'（收尾强调）'+shortText(b,80));});
+    return out.slice(0,n);
 }
 function shortText(t,max){t=String(t||'').replace(/\s+/g,' ').trim();return t.length>max?t.slice(0,max-1)+'…':t;}
 function cellLabel(i,rows,cols){
@@ -1068,7 +1005,7 @@ function cellLabel(i,rows,cols){
     if(rows===2&&cols===1)return r?'下':'上';
     if(rows===2&&cols===2)return ['左上','右上','左下','右下'][i];
     if(rows===3&&cols===3)return ['左上','上中','右上','左中','正中','右中','左下','下中','右下'][i];
-    return `第 ${r+1} 行第 ${c+1} 列`;
+    return '第 '+(r+1)+' 行第 '+(c+1)+' 列';
 }
 function boardAssetMap(node){return assetImages(node);}   // 上游资产节点的定稿图（与分镜节点同一套）
 function boardRefs(node,row){
@@ -1081,69 +1018,39 @@ function boardRefs(node,row){
     return {refs,missing};
 }
 // 宫格图通用提示词 + 本镜内容（不在界面上显示）。
-function imagePromptReferences(text,subjects){
-    return String(text||'')
-        .replace(/<Subject\s*(\d+)>/gi,(_,n)=>subjects[Number(n)]?.label||('subject '+n))
-        .replace(/<Picture\s*(\d+)>/gi,(_,n)=>'<Picture '+n+'>')
-        .replace(/<Video\s*\d+>/gi,'')
-        .replace(/<Audio\s*\d+>/gi,'')
-        .replace(/<\/?(?:Subject|Video|Audio)\s*\d+>/gi,'')
-        .replace(/\s+/g,' ').trim();
-}
 function composeBoardPrompt(node,row,refs,style){
     const cell=node.cellRatio||'16:9';
     const {rows,cols,sheet,n}=boardLayoutOf(row.grid,cell);
-    const sourcePrompt=String(row.prompt||row.nl||row.action||'');
-    const subjects=storyboardSubjectMap(sourcePrompt);
-    const shotGroups=splitSubshotGroups(sourcePrompt,subjects);
-    let cells;
-    if(shotGroups.length)cells=fitShotGroups(shotGroups,n);
-    else cells=fitBeats(splitShotMoments(extractPromptSection(sourcePrompt,'detailed_description')||sourcePrompt,subjects),n);
-
-    // Keep user-authored subject and panel content intact; compact only repeated template wording.
-    const subjectDefinitions=Object.entries(subjects).map(([id,v])=>
-        '<Subject '+id+'> '+imagePromptReferences(v.description,subjects)
-    ).join(' ');
-    const summary=imagePromptReferences(extractPromptSection(sourcePrompt,'summary'),subjects);
-    const retention=imagePromptReferences(extractPromptSection(sourcePrompt,'retention_analysis'),subjects);
-    const refDefinitions=refs.map((r,i)=>{
-        const role=[r.assetName,r.assetUse].filter(Boolean).map(x=>shortText(x,100)).join('; ');
-        return '<Picture '+(i+1)+'> '+(r.name?'('+r.name+') ':'')+(role?'— '+role:'reference image '+(i+1))+'.';
-    }).join(' ');
-    const styleText=style==='color'
-        ?'Cinematic color concept art; clear light, contrast and material.'+(node.colorRules?' Color: '+shortText(node.colorRules,180)+'.':'')
-        :'Black-ink line art on white; clear contours and physical action. No gray shading.';
-    const title=(row.id||'')+(row.title?' — '+row.title:'');
-    const layout=n===1
-        ?'Storyboard "'+title+'"; single frame, '+cell+'.'
-        :'Storyboard "'+title+'"; '+sheet+', '+rows+'×'+cols+' panels in reading order, each '+cell+', thin white gutters, numbered 1–'+n+'; no other text.';
-    const cameraInfo=[
-        row.scene&&'Setting: '+shortText(row.scene,160)+'.',
-        row.camera&&'Camera guide: '+shortText(row.camera,160)+'.',
-        row.continuity&&'Continuity: '+shortText(row.continuity,160)+'.'
-    ].filter(Boolean).join(' ');
-    const panelText=cells.map((c,i)=>{
-        const raw=String(c||'').replace(/^\s*Shot\s*\d+\s*[：:]\s*/i,'').replace(/^\s*\[Shot\s*\d+\]\s*/i,'').replace(/\bAt\s+\d{1,2}:\d{2}(?:\.\d{1,3})?\s*[,，]?\s*/gi,'').replace(/@(?:图片|视频|音频)\d+/g,'').replace(/[→⇒]\s*(?:硬切|接续|切到|转场)[^\n]*$/,'').replace(/\s+/g,' ').trim();
-        const clean=imagePromptReferences(raw,subjects);
-        return n===1?'Shot 1: '+clean+'.':'Shot '+(i+1)+' / '+cellLabel(i,rows,cols)+': '+clean+'.';
-    }).join(' ');
-    const parts=[
-        refDefinitions,
-        subjectDefinitions&&'Subjects: '+subjectDefinitions,
-        layout,
-        summary&&'Action and outcome: '+summary+'.',
-        retention&&'Preserve identity, design, clothing, props and state: '+retention+'.',
-        cameraInfo,
-        'Style: '+styleText,
-        'Distinct shot per panel; vary shot size and angle. Preserve identity, props, geography, screen direction, action and lighting across cuts; follow the 180-degree rule unless crossing is motivated. Each panel shows a distinct action or result. '+panelText
-    ].filter(Boolean);
-    const prompt=parts.join(' ').replace(/\s+/g,' ').trim();
-    if(prompt.length>BOARD_PROMPT_LIMIT){
-        const detail='（主体设定 '+subjectDefinitions.length+'，摘要 '+summary.length+'，连续性 '+retention.length+'，分镜格描述 '+panelText.length+'）';
-        throw new Error('故事板提示词仍超出安全上限：'+prompt.length+'/'+BOARD_PROMPT_LIMIT+' 字符 '+detail+'。模板已自动精简；请优先检查重复的主体设定或过长的单格描述。');
+    const beatsSrc=splitSubshots(row.prompt);
+    let beats=beatsSrc.length?beatsSrc:[cleanBeat(row.prompt)||cleanBeat(row.nl)||cleanBeat(row.action)].filter(Boolean);
+    if(!beatsSrc.length&&n>1&&beats.length===1){
+        // 没有 [Shot k] 分段：按句拆成若干动作，再匹配格数。
+        const parts=beats[0].split(/(?<=[。！？；;])\s*/).map(s=>s.trim()).filter(s=>s.length>4);
+        if(parts.length>1)beats=parts;
     }
-    return {prompt,sheet,rows,cols,n};
+    const cells=fitBeats(beats,n);
+    const styleText=style==='color'
+        ?'彩色电影分镜：写实电影感的厚涂质感，接近电影前期的概念关键帧；光源方向明确、明暗对比清晰，色彩只用来交代氛围、时间和主体关系，不要卡通化。'+(node.colorRules?'本片色彩规则：'+shortText(node.colorRules,220)+'。':'')
+        :'单色纯线稿分镜：纯二维黑色墨线勾勒，白色背景，只保留轮廓线、结构线、透视线和少量动作线；线条干净明确，必要时用线宽变化区分前后关系。禁止任何彩色、灰色、灰阶、渐变、阴影、明暗排线、黑色填充块、材质纹理、体积渲染、光效、烟雾质感、照片感、厚涂和上色；不要用灰色或黑色块面表现明暗和体积。雨、浪花、烟尘、火焰、能量光只用少量黑色线条或留白符号示意；重点画清楚构图、景别、透视和动作，细节点到为止。';
+    const refText=refs.length?'人物、主体、道具和场景的外观以参考图为准（按传入顺序）：'+refs.map((r,i)=>'参考图'+(i+1)+'＝'+r.name+(r.assetName?'「'+shortText(r.assetName,24)+'」':'')).join('；')+'。':'';
+    const info=[row.scene&&'场景：'+shortText(row.scene,160),row.camera&&'机位与景别：'+shortText(row.camera,160),row.continuity&&'起止状态：'+shortText(row.continuity,120)].filter(Boolean).join('；');
+    const title='「'+row.id+(row.title?' '+row.title:'')+'」';
+    const head=n===1
+        ?['【任务】为影视镜头'+title+'画一张单幅关键帧分镜图（不分格、不加格号），用于开拍前核对机位、构图与动作。',
+          '【版式】画幅 '+cell+'，画面里不要出现任何文字、字幕、对白框、logo 或水印。']
+        :['【任务】为影视镜头'+title+'画一张 '+n+' 宫格分镜故事板（Storyboard Panel Sheet），用于开拍前核对机位、构图与动作调度。',
+          '【版式】整张拼图画幅 '+sheet+'，按 '+rows+' 行 × '+cols+' 列均匀排成 '+n+' 个等大的分镜格，每格画幅 '+cell+'；格与格之间用细白缝分隔，四周留窄白边。每格左上角用小号数字标注格号「1」至「'+n+'」，阅读顺序从左到右、从上到下。除格号外不要出现任何文字、字幕、对白框、logo 或水印。'];
+    const parts=[...head,'【画风】'+styleText,
+        n===1?'【一致性】'+(refText||'人物与场景造型统一、比例准确。')
+             :'【一致性】这 '+n+' 格是同一个镜头里按时间先后排列的关键瞬间：同一人物或主体在每一格里的外形、比例、服装和道具保持一致，场景空间与光源方向连贯，镜头轴线不跳。'+refText,
+        info&&'【镜头信息】'+info+'。'].filter(Boolean);
+    const fixed=parts.join('\n').length+40;
+    const per=Math.max(50,Math.floor((BOARD_PROMPT_LIMIT-fixed)/n)-14);
+    parts.push(n===1?'【画面内容】'+shortText(cells.join('；'),per)
+        :'【逐格内容】\n'+cells.map((c,i)=>'格 '+(i+1)+'（'+cellLabel(i,rows,cols)+'）：'+shortText(c,per)).join('\n'));
+    return {prompt:parts.join('\n').slice(0,BOARD_PROMPT_LIMIT),sheet,rows,cols,n};
 }
+
 function boardEffective(node,row){
     const o=row?.override||{},b=node.batch||{};
     return {model:o.model||b.model||'',style:o.style||b.style||'mono',resolution:o.resolution||b.resolution||'2k',quality:o.quality||b.quality||'auto',telaMP:o.telaMP??b.telaMP??4,telaLora:o.telaLora??b.telaLora??'',telaLoraStrength:o.telaLoraStrength??b.telaLoraStrength??1};
