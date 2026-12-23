@@ -990,7 +990,7 @@ function replaceStoryboardReferences(text,subjects,forDefinitions){
         .replace(/<Picture\s*(\d+)>/gi,(_,n)=>`参考图${n}`)
         .replace(/<Video\s*(\d+)>/gi,(_,n)=>`视频参考${n}`)
         .replace(/<Audio\s*(\d+)>/gi,(_,n)=>`音频参考${n}`)
-        .replace(/<\/?(?:Subject|Picture|Video|Audio)\s*\d+>/gi,'');
+        .replace(/<\/?(?:Subject|Video|Audio)\s*\d+>/gi,'');
 }
 function cleanBeat(t,subjects){
     return replaceStoryboardReferences(String(t||'')
@@ -1122,7 +1122,8 @@ function composeBoardPrompt(node,row,refs,style){
         row.continuity&&'Continuity at the start and end: '+shortText(row.continuity,160)+'.'
     ].filter(Boolean).join(' ');
     const panelText=cells.map((c,i)=>{
-        const clean=imagePromptReferences(cleanBeat(c,subjects),subjects);
+        const raw=String(c||'').replace(/^\s*Shot\s*\d+\s*[：:]\s*/i,'').replace(/^\s*\[Shot\s*\d+\]\s*/i,'').replace(/\bAt\s+\d{1,2}:\d{2}(?:\.\d{1,3})?\s*[,，]?\s*/gi,'').replace(/@(?:图片|视频|音频)\d+/g,'').replace(/[→⇒]\s*(?:硬切|接续|切到|转场)[^\n]*$/,'').replace(/\s+/g,' ').trim();
+        const clean=imagePromptReferences(raw,subjects);
         return n===1?'The single frozen moment shows: '+clean+'.':'Panel '+(i+1)+' ('+cellLabel(i,rows,cols)+'): show this distinct frozen moment and its visible physical result: '+clean+'.';
     }).join(' ');
     const parts=[
