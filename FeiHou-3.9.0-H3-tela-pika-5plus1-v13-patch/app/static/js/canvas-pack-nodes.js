@@ -969,8 +969,7 @@ function cleanBeat(t){
     return String(t||'')
         .replace(/^\s*\[Shot\s*\d+\]\s*/i,'')
         .replace(/\bAt\s+\d{1,2}:\d{2}(?:\.\d{1,3})?\s*[,，]?\s*/gi,'')
-        .replace(/<\/?(?:Subject|Picture|Video|Audio)\s*\d+>/gi,'')
-        .replace(/@(?:图片|视频|音频)\d+/g,'')
+        // 保留 @图片N / @视频N 等引用标记，它们承载主体身份映射。
         .replace(/[→⇒]\s*(?:硬切|接续|切到|转场)[^\n]*$/,'')
         .replace(/\s+/g,' ').trim();
 }
@@ -982,6 +981,28 @@ function splitSubshots(text){
     const blocks=body.split(/(?=\[Shot\s*\d+\])/i).map(b=>b.trim()).filter(b=>/^\[Shot\s*\d+\]/i.test(b));
     return blocks.map(cleanBeat).filter(Boolean);
 }
+function splitStoryboardMoments(text,action){
+    // 故事板从自然语言分镜正文提取画面阶段，不读取 H3 六段式 prompt_zh。
+    let body=String(text||'').trim();
+    if(!body)body=String(action||'').trim();
+    if(!body)return [];
+    body=body.replace(/^竖幅?\\s*\\d+[:：]\\d+\\s*[^。！？]*[。！？]?\\s*/,'');
+    // 声音不是静态画格；镜头运动和整体灯光作为全局信息，不拆成单格。
+    body=body.replace(/(?:声音|音效|声场|音乐|配乐)(?:是|为|包括|：|:)[^。！？；;]*[。！？；;]?/g,' ');
+    body=body.replace(/(?:镜头|摄影机)(?:做|向|从|以|在|跟随)[^。！？；;]*[。！？；;]?/g,' ');
+    body=body.replace(/(?:光源|照明|灯光)(?:是|为|从|由|位于)[^。！？；;]*[。！？；;]?/g,' ');
+    const chunks=body.split(/(?<=[。！？；;])/).map(x=>x.trim()).filter(Boolean);
+    const out=[];
+    for(const chunk of chunks){
+        for(let part of chunk.split(/(?<=[，,])/).map(x=>x.trim()).filter(Boolean)){
+            part=part.replace(/^[，,。；;]+|[，,。；;]+$/g,'').trim();
+            if(part.length<5)continue;
+            if(/^(竖幅|真人写实电影画面|画幅|声音|音效|声场|音乐|配乐|镜头运动|镜头做|光源|灯光)/.test(part))continue;
+            out.push(part);
+        }
+    }
+    return out.filter(x=>! /^(?:背后是|背景是|场景是|画面为|机位为)/.test(x));
+}
 function fitBeats(beats,n){
     beats=beats.filter(Boolean);
     if(!beats.length)beats=['（沿用本镜动作描述）'];
@@ -992,11 +1013,8 @@ function fitBeats(beats,n){
         const idx=Array.from({length:n},(_,i)=>Math.round(i*(beats.length-1)/(n-1)));
         return idx.map((start,i)=>{const end=i<n-1?idx[i+1]:beats.length;return beats.slice(start,Math.max(start+1,end)).join('；');});
     }
-    // 不足：在相邻关键瞬间之间补「过渡」格，最后再强调结尾。
-    const out=[];const extra=n-beats.length;
-    beats.forEach((b,i)=>{out.push(b);const add=Math.floor(extra/beats.length)+(i<extra%beats.length?1:0);
-        for(let k=0;k<add;k++)out.push(i<beats.length-1?'（过渡）从「'+shortText(b,40)+'」过渡到「'+shortText(beats[i+1],40)+'」之间的瞬间':'（收尾强调）'+shortText(b,80));});
-    return out.slice(0,n);
+    // 不足时不伪造过渡格、不重复画面，明确提示补充动作阶段或减少宫格数。
+    throw new Error('本镜只提取到 '+beats.length+' 个独立画面阶段，少于 '+n+' 宫格。请补充动作阶段，或减少本镜宫格数。');
 }
 function shortText(t,max){t=String(t||'').replace(/\s+/g,' ').trim();return t.length>max?t.slice(0,max-1)+'…':t;}
 function cellLabel(i,rows,cols){
@@ -1022,12 +1040,9 @@ function composeBoardPrompt(node,row,refs,style){
     const cell=node.cellRatio||'16:9';
     const {rows,cols,sheet,n}=boardLayoutOf(row.grid,cell);
     const beatsSrc=splitSubshots(row.prompt);
-    let beats=beatsSrc.length?beatsSrc:[cleanBeat(row.prompt)||cleanBeat(row.nl)||cleanBeat(row.action)].filter(Boolean);
-    if(!beatsSrc.length&&n>1&&beats.length===1){
-        // 没有 [Shot k] 分段：按句拆成若干动作，再匹配格数。
-        const parts=beats[0].split(/(?<=[。！？；;])\s*/).map(s=>s.trim()).filter(s=>s.length>4);
-        if(parts.length>1)beats=parts;
-    }
+    // 故事板使用自然语言分镜/动作字段拆画面，不读取 H3 六段式 prompt_zh。
+    let beats=beatsSrc.length?beatsSrc:splitStoryboardMoments(row.prompt,row.action);
+    if(!beats.length)beats=[String(row.boardBrief||row.prompt||'').trim()].filter(Boolean);
     const cells=fitBeats(beats,n);
     const styleText=style==='color'
         ?'彩色电影分镜：写实电影感的厚涂质感，接近电影前期的概念关键帧；光源方向明确、明暗对比清晰，色彩只用来交代氛围、时间和主体关系，不要卡通化。'+(node.colorRules?'本片色彩规则：'+shortText(node.colorRules,220)+'。':'')
@@ -1140,10 +1155,11 @@ function boardBody(node){
 function boardRowFromShot(s,assetIds,cellRatio='16:9'){
     const id=String(s.id||'').trim();if(!id)return null;
     const refs=(Array.isArray(s.references)?s.references:(s.refs||[]).filter(r=>r.type==='asset').map(r=>r.id)).map(x=>String(x||'').trim()).filter(x=>x&&(!assetIds||assetIds.has(x)));
-    const prompt=String(s.nl_prompt_zh||s.nl||s.board_prompt_zh||s.prompt_zh||s.prompt||'');
+    const prompt=String(s.nl_prompt_zh||s.nl||s.board_prompt_zh||'');
+    const boardBrief=String(s.board_prompt_zh||'');
     // 没有宫格数（或不是数字）时按子镜数估算：≤4 个子镜 4 宫格，依次往上，最多 9 宫格。
     const grid=layoutKey(s.board_grid_count??s.gridCount,cellRatio)||layoutKey(Math.max(4,splitSubshots(prompt).length),cellRatio);
-    return {id,title:String(s.title||''),grid,prompt,nl:String(s.nl_prompt_zh||s.nl||''),camera:String(s.camera||''),scene:String(s.scene||''),action:String(s.action||''),continuity:String(s.continuity||''),
+    return {id,title:String(s.title||''),grid,prompt,nl:String(s.nl_prompt_zh||s.nl||''),boardBrief,camera:String(s.camera||''),scene:String(s.scene||''),action:String(s.action||''),continuity:String(s.continuity||''),
         referenceIds:[...new Set(refs)],kind:'board',override:null};
 }
 function creativeText(project){
