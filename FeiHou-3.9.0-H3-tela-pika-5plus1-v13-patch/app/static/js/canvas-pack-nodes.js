@@ -935,7 +935,7 @@ async function shotExecute(node,row){
 }
 
 /* ================= 故事板节点（宫格故事板） =================
- * 每个分镜一行：按分镜提示词里的 [Shot k] 子镜拆出关键瞬间，拼成 N 宫格故事板，在花算力生成视频之前先核对机位、构图和动作。
+ * 每个分镜一行：先按 [Shot k] 分组，再把需要展示的动作阶段编排为独立的分镜拍摄镜头；每格使用独立机位/景别，不把整张宫格锁成同一摄影机连续拍摄。
  * 宫格图提示词（版式 + 画风 + 一致性 + 逐格内容）由节点现场拼出、不显示给用户；用户选择宫格数、默认画风，也可以给每一镜单独选择「单色线稿 / 彩色」。
  * 数据契约见制作包交接文档「宫格故事板」：页面只提供每镜的 board_grid_count（1/2/4/6/8/9/12/16）。 */
 // 只有这 5 种版式：4 宫格 2×2、6 宫格 2×3、8 宫格 2×4 / 4×2、9 宫格 3×3（写法均为「行×列」）。
@@ -1119,13 +1119,13 @@ function composeBoardPrompt(node,row,refs,style){
         :'Storyboard sheet "'+title+'" for pre-production. Canvas '+sheet+': '+rows+' rows × '+cols+' columns, '+n+' equal panels, read left-to-right then top-to-bottom. Each panel '+cell+', thin white gutters and narrow outer margin. Number panels 1–'+n+' at upper-left; no other text, captions, logos or watermark.';
     const cameraInfo=[
         row.scene&&'Setting: '+shortText(row.scene,160)+'.',
-        row.camera&&'Camera: '+shortText(row.camera,160)+'.',
+        row.camera&&'Overall camera reference (not a locked viewpoint for every panel): '+shortText(row.camera,160)+'.',
         row.continuity&&'Continuity: '+shortText(row.continuity,160)+'.'
     ].filter(Boolean).join(' ');
     const panelText=cells.map((c,i)=>{
         const raw=String(c||'').replace(/^\s*Shot\s*\d+\s*[：:]\s*/i,'').replace(/^\s*\[Shot\s*\d+\]\s*/i,'').replace(/\bAt\s+\d{1,2}:\d{2}(?:\.\d{1,3})?\s*[,，]?\s*/gi,'').replace(/@(?:图片|视频|音频)\d+/g,'').replace(/[→⇒]\s*(?:硬切|接续|切到|转场)[^\n]*$/,'').replace(/\s+/g,' ').trim();
         const clean=imagePromptReferences(raw,subjects);
-        return n===1?'Frozen moment: '+clean+'.':'Panel '+(i+1)+' '+cellLabel(i,rows,cols)+': '+clean+'.';
+        return n===1?'Shot 1 — single composition: '+clean+'.':'Shot '+(i+1)+' / Panel '+(i+1)+' '+cellLabel(i,rows,cols)+': '+clean+'.';
     }).join(' ');
     const parts=[
         refDefinitions,
@@ -1135,7 +1135,7 @@ function composeBoardPrompt(node,row,refs,style){
         retention&&'Preserve identity, design, clothing, props and state: '+retention+'.',
         cameraInfo,
         'Style: '+styleText,
-        'Maintain spatial layout, screen direction, orientation, scale, lighting and camera axis. Every panel is a distinct frozen moment; show physical contact, balance, support and cause-and-effect. '+panelText
+        'Treat every numbered panel as a separate edited shot, not adjacent frames from one continuous locked-off take. Give each shot its own motivated camera setup, framing and angle suited to its action; vary wide, medium, close-up and insert views rather than repeating near-identical compositions. Preserve character identity, prop design, geography, screen direction, action continuity and lighting logic across cuts. Respect the 180-degree rule unless a motivated axis-crossing shot is clearly shown. Every shot must depict a different visible action or consequence. '+panelText
     ].filter(Boolean);
     const prompt=parts.join(' ').replace(/\s+/g,' ').trim();
     if(prompt.length>BOARD_PROMPT_LIMIT){
