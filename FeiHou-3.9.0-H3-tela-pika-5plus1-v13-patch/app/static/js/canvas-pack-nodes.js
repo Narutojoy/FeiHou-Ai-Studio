@@ -1232,7 +1232,7 @@ function boardBody(node){
 function boardRowFromShot(s,assetIds,cellRatio='16:9'){
     const id=String(s.id||'').trim();if(!id)return null;
     const refs=(Array.isArray(s.references)?s.references:(s.refs||[]).filter(r=>r.type==='asset').map(r=>r.id)).map(x=>String(x||'').trim()).filter(x=>x&&(!assetIds||assetIds.has(x)));
-    const prompt=String(s.nl_prompt_zh||s.nl||s.board_prompt_zh||'');
+    const prompt=String(s.nl_prompt_zh||s.nl||s.boardPrompt||s.board_prompt_zh||'');
     const boardBrief=String(s.board_prompt_zh||'');
     // 没有宫格数（或不是数字）时按子镜数估算：≤4 个子镜 4 宫格，依次往上，最多 9 宫格。
     const grid=layoutKey(s.board_grid_count??s.gridCount,cellRatio)||layoutKey(Math.max(4,splitStoryboardMoments(prompt,s.action,s).length),cellRatio);
@@ -1267,7 +1267,7 @@ async function createBoardForShots(shotsNode){
     if(shotsNode.pack)board.pack={...shotsNode.pack};
     for(const r of workRows(shotsNode)){
         const src=shotsById.get(r.id)||{};
-        const row=boardRowFromShot({...src,id:r.id,title:r.title||src.title,prompt_zh:r.prompt||src.prompt_zh,refs:r.refs,references:Array.isArray(src.references)?src.references:undefined,board_grid_count:src.board_grid_count??r.gridCount},assetIds,board.cellRatio);
+        const row=boardRowFromShot({...src,id:r.id,title:r.title||src.title,nl:r.boardPrompt||src.nl_prompt_zh||src.nl||'',action:r.boardAction||src.action||'',camera:r.boardCamera||src.camera||'',scene:r.boardScene||src.scene||'',continuity:r.boardContinuity||src.continuity||'',refs:r.refs,references:Array.isArray(src.references)?src.references:undefined,board_grid_count:src.board_grid_count??r.boardGridCount??r.gridCount},assetIds,board.cellRatio);
         if(!row)continue;
         // 页面原文：读到了制作包页面就用页面里的分镜提示词，否则用分镜节点记下的原文（用于判断「未保存的修改」）。
         if(shotsNode.pack){row.fromPack=true;row.savedPrompt=row.prompt;}
@@ -2572,7 +2572,7 @@ async function shotRowFromPack(s,project,{find,urlFor},{drama,catalog}){
     const prompt=str(s.prompt_zh)||str(s.prompt)||str(s.prompt_en);
     const frames=normFrames(s.continuation_frames??project.continuation_frames);
     const transition=frames==='0+0'?'cut':normTransition(s.transition??project.transition);
-    return {id,title:str(s.title),seconds:Number(s.seconds)||5,speech:str(s.speech)||(drama?str(s.sound_prompt):''),refs,prompt,boardPrompt:str(s.nl_prompt_zh)||str(s.nl)||str(s.board_prompt_zh),savedPrompt:prompt,override:null,kind:'shot',fromPack:true,
+    return {id,title:str(s.title),seconds:Number(s.seconds)||5,speech:str(s.speech)||(drama?str(s.sound_prompt):''),refs,prompt,boardPrompt:str(s.nl_prompt_zh)||str(s.nl)||str(s.board_prompt_zh),boardAction:str(s.action),boardCamera:str(s.camera),boardScene:str(s.scene),boardContinuity:str(s.continuity),boardGridCount:Number(s.board_grid_count)||0,savedPrompt:prompt,override:null,kind:'shot',fromPack:true,
         transition,contextFrames:frames==='0+0'?'':frames,...(layoutKey(s.board_grid_count)?{gridCount:Number(s.board_grid_count)}:{})};
 }
 async function buildNodesFromProject({project,root,title,pack,find,urlFor,uploadImage,str,x0,y0,created,drama,extra,sharedAssetNode,quiet}){
