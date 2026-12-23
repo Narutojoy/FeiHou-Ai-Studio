@@ -987,17 +987,18 @@ function splitStoryboardMoments(text,action){
     if(!body)body=String(action||'').trim();
     if(!body)return [];
     body=body.replace(/^竖幅?\\s*\\d+[:：]\\d+\\s*[^。！？]*[。！？]?\\s*/,'');
-    // 声音不是静态画格；镜头运动和整体灯光作为全局信息，不拆成单格。
+    // 声音不属于静态画格；镜头运动只去掉运动指令，保留明确的结束构图。
     body=body.replace(/(?:声音|音效|声场|音乐|配乐)(?:是|为|包括|：|:)[^。！？；;]*[。！？；;]?/g,' ');
-    body=body.replace(/(?:镜头|摄影机)(?:做|向|从|以|在|跟随)[^。！？；;]*[。！？；;]?/g,' ');
+    body=body.replace(/(?:镜头|摄影机)(?:做|向|从|以|在|跟随)[^，,。！？；;]*[，,]?/g,' ');
     body=body.replace(/(?:光源|照明|灯光)(?:是|为|从|由|位于)[^。！？；;]*[。！？；;]?/g,' ');
     const chunks=body.split(/(?<=[。！？；;])/).map(x=>x.trim()).filter(Boolean);
     const out=[];
     for(const chunk of chunks){
-        for(let part of chunk.split(/(?<=[，,])/).map(x=>x.trim()).filter(Boolean)){
-            part=part.replace(/^[，,。；;]+|[，,。；;]+$/g,'').trim();
+        for(let part of chunk.split(/(?<=[，,：:])/).map(x=>x.trim()).filter(Boolean)){
+            part=part.replace(/^[，,。；;：:]+|[，,。；;：:]+$/g,'').trim();
             if(part.length<5)continue;
-            if(/^(竖幅|真人写实电影画面|画幅|声音|音效|声场|音乐|配乐|镜头运动|镜头做|光源|灯光)/.test(part))continue;
+            if(/^(竖幅|真人写实电影画面|画幅|声音|音效|声场|音乐|配乐|镜头运动|镜头做|光源|灯光|侧机位|正面机位|俯拍|仰拍|从\\s*@?图片\\d+.*横看)/.test(part))continue;
+            if(/声音|音效|声场|回声|声响|升调|摩擦声|出鞘的声音/.test(part))continue;
             out.push(part);
         }
     }
