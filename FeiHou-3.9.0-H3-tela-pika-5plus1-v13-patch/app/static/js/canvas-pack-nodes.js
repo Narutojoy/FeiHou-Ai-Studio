@@ -1100,6 +1100,7 @@ function composeBoardPrompt(node,row,refs,style){
     if(shotGroups.length)cells=fitShotGroups(shotGroups,n);
     else cells=fitBeats(splitShotMoments(extractPromptSection(sourcePrompt,'detailed_description')||sourcePrompt,subjects),n);
 
+    // Keep user-authored subject and panel content intact; compact only repeated template wording.
     const subjectDefinitions=Object.entries(subjects).map(([id,v])=>
         '<Subject '+id+'> '+imagePromptReferences(v.description,subjects)
     ).join(' ');
@@ -1107,38 +1108,40 @@ function composeBoardPrompt(node,row,refs,style){
     const retention=imagePromptReferences(extractPromptSection(sourcePrompt,'retention_analysis'),subjects);
     const refDefinitions=refs.map((r,i)=>{
         const role=[r.assetName,r.assetUse].filter(Boolean).map(x=>shortText(x,100)).join('; ');
-        return '<Picture '+(i+1)+'> is reference image '+(i+1)+(r.name?' ('+r.name+')':'')+(role?', providing '+role:'')+'.';
+        return '<Picture '+(i+1)+'> '+(r.name?'('+r.name+') ':'')+(role?'— '+role:'reference image '+(i+1))+'.';
     }).join(' ');
     const styleText=style==='color'
-        ?'The storyboard uses a coherent cinematic color concept-art style with clearly readable lighting direction, controlled contrast, and colors that communicate atmosphere, time, and subject relationships. Use visible material, light, and texture details rather than vague quality terms.'+(node.colorRules?' Color direction: '+shortText(node.colorRules,220)+'.':'')
-        :'The storyboard is clean black-ink line art on a pure white background. Use only clear black contour lines, structural lines, perspective lines, and a few purposeful motion lines, with restrained line-weight variation to show depth. Keep every panel monochrome line art: no color, gray, grayscale, gradients, shading, hatching, filled black masses, material rendering, volumetric lighting, glow, smoke texture, photorealism, painting, or coloring. Represent rain, spray, dust, flames, and energy only with sparse black marks or white-space symbols. Prioritize readable composition, shot scale, perspective, and physical action.';
+        ?'Cinematic color concept art; clear lighting direction, controlled contrast, and readable material, light, and texture.'+(node.colorRules?' Color direction: '+shortText(node.colorRules,220)+'.':'')
+        :'Black-ink line art on pure white; clear contour, structural and perspective lines with restrained line weight and sparse motion marks. Monochrome only; no gray, shading, hatching, gradients, filled masses, photorealism or painterly rendering. Prioritize readable framing, perspective and physical action.';
     const title=(row.id||'')+(row.title?' — '+row.title:'');
     const layout=n===1
-        ?'Create one storyboard keyframe for the film shot "'+title+'", for pre-production review of camera placement, composition, and action blocking. The canvas aspect ratio is '+cell+'; it is one image, not a panel grid.'
-        :'Create a storyboard sheet for the film shot "'+title+'" for pre-production review of camera placement, composition, and action blocking. The complete sheet has aspect ratio '+sheet+' and contains '+rows+' rows and '+cols+' columns ('+n+' equal panels), read left to right and top to bottom. Each panel has aspect ratio '+cell+', with thin white gutters and a narrow white outer margin. Put only the small panel number at the upper-left of each panel, numbered consecutively from 1 to '+n+'; no other lettering, captions, dialogue, logos, or watermarks.';
+        ?'Storyboard keyframe for "'+title+'"; pre-production camera, composition and blocking. Canvas '+cell+'.'
+        :'Storyboard sheet "'+title+'" for pre-production. Canvas '+sheet+': '+rows+' rows × '+cols+' columns, '+n+' equal panels, read left-to-right then top-to-bottom. Each panel '+cell+', thin white gutters and narrow outer margin. Number panels 1–'+n+' at upper-left; no other text, captions, logos or watermark.';
     const cameraInfo=[
         row.scene&&'Setting: '+shortText(row.scene,160)+'.',
-        row.camera&&'Camera framing and viewpoint: '+shortText(row.camera,160)+'.',
-        row.continuity&&'Continuity at the start and end: '+shortText(row.continuity,160)+'.'
+        row.camera&&'Camera: '+shortText(row.camera,160)+'.',
+        row.continuity&&'Continuity: '+shortText(row.continuity,160)+'.'
     ].filter(Boolean).join(' ');
     const panelText=cells.map((c,i)=>{
         const raw=String(c||'').replace(/^\s*Shot\s*\d+\s*[：:]\s*/i,'').replace(/^\s*\[Shot\s*\d+\]\s*/i,'').replace(/\bAt\s+\d{1,2}:\d{2}(?:\.\d{1,3})?\s*[,，]?\s*/gi,'').replace(/@(?:图片|视频|音频)\d+/g,'').replace(/[→⇒]\s*(?:硬切|接续|切到|转场)[^\n]*$/,'').replace(/\s+/g,' ').trim();
         const clean=imagePromptReferences(raw,subjects);
-        return n===1?'The single frozen moment shows: '+clean+'.':'Panel '+(i+1)+' ('+cellLabel(i,rows,cols)+'): show this distinct frozen moment and its visible physical result: '+clean+'.';
+        return n===1?'Frozen moment: '+clean+'.':'Panel '+(i+1)+' '+cellLabel(i,rows,cols)+': '+clean+'.';
     }).join(' ');
     const parts=[
         refDefinitions,
-        subjectDefinitions&&'Subject definitions: '+subjectDefinitions,
-        'The target image is '+(n===1?'one storyboard keyframe':'a '+rows+'-row by '+cols+'-column storyboard grid')+'. '+layout,
-        summary&&'Overall action and intended outcome: '+summary+'.',
-        retention&&'Preserve the following subject identities, designs, clothing, props, and state constraints: '+retention+'.',
+        subjectDefinitions&&'Subjects: '+subjectDefinitions,
+        layout,
+        summary&&'Action and outcome: '+summary+'.',
+        retention&&'Preserve identity, design, clothing, props and state: '+retention+'.',
         cameraInfo,
-        'Visual style: '+styleText,
-        'Keep spatial topology, screen direction, character orientation, scale, lighting direction, and the camera axis consistent across panels. Each panel must depict a different point in the action, not a repeated pose. Show contact, balance, support, and cause-and-effect physically and clearly. '+panelText
+        'Style: '+styleText,
+        'Maintain spatial layout, screen direction, orientation, scale, lighting and camera axis. Every panel is a distinct frozen moment; show physical contact, balance, support and cause-and-effect. '+panelText
     ].filter(Boolean);
-    // H3 Image reference-edit prompts use one continuous paragraph; explicit Panel labels preserve grid reading order.
     const prompt=parts.join(' ').replace(/\s+/g,' ').trim();
-    if(prompt.length>BOARD_PROMPT_LIMIT)throw new Error('故事板提示词过长（'+prompt.length+' 字符，当前上限 '+BOARD_PROMPT_LIMIT+'）；请精简主体设定或分镜描述，避免关键内容被截断。');
+    if(prompt.length>BOARD_PROMPT_LIMIT){
+        const detail='（主体设定 '+subjectDefinitions.length+'，摘要 '+summary.length+'，连续性 '+retention.length+'，分镜格描述 '+panelText.length+'）';
+        throw new Error('故事板提示词仍超出安全上限：'+prompt.length+'/'+BOARD_PROMPT_LIMIT+' 字符 '+detail+'。模板已自动精简；请优先检查重复的主体设定或过长的单格描述。');
+    }
     return {prompt,sheet,rows,cols,n};
 }
 function boardEffective(node,row){
