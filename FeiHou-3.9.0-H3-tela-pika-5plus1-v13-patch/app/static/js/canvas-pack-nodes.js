@@ -1081,6 +1081,15 @@ function boardRefs(node,row){
     return {refs,missing};
 }
 // 宫格图通用提示词 + 本镜内容（不在界面上显示）。
+function imagePromptReferences(text,subjects){
+    return String(text||'')
+        .replace(/<Subject\s*(\d+)>/gi,(_,n)=>subjects[Number(n)]?.label||('subject '+n))
+        .replace(/<Picture\s*(\d+)>/gi,(_,n)=>'<Picture '+n+'>')
+        .replace(/<Video\s*\d+>/gi,'')
+        .replace(/<Audio\s*\d+>/gi,'')
+        .replace(/<\/?(?:Subject|Picture|Video|Audio)\s*\d+>/gi,'')
+        .replace(/\s+/g,' ').trim();
+}
 function composeBoardPrompt(node,row,refs,style){
     const cell=node.cellRatio||'16:9';
     const {rows,cols,sheet,n}=boardLayoutOf(row.grid,cell);
@@ -1088,40 +1097,48 @@ function composeBoardPrompt(node,row,refs,style){
     const subjects=storyboardSubjectMap(sourcePrompt);
     const shotGroups=splitSubshotGroups(sourcePrompt,subjects);
     let cells;
-    if(shotGroups.length){
-        // 单 Shot 与多 Shot 使用同一套分配规则；任何格数不足都明确报错，不复制动作凑格。
-        cells=fitShotGroups(shotGroups,n);
-    }else{
-        const beats=splitShotMoments(extractPromptSection(sourcePrompt,'detailed_description')||sourcePrompt,subjects);
-        cells=fitBeats(beats,n);
-    }
-    const subjectText=Object.entries(subjects).map(([id,v])=>`主体${id}：${replaceStoryboardReferences(v.description,subjects,true)}`).join('；');
-    const summaryText=extractPromptSection(sourcePrompt,'summary');
-    const retentionText=extractPromptSection(sourcePrompt,'retention_analysis');
+    if(shotGroups.length)cells=fitShotGroups(shotGroups,n);
+    else cells=fitBeats(splitShotMoments(extractPromptSection(sourcePrompt,'detailed_description')||sourcePrompt,subjects),n);
+
+    const subjectDefinitions=Object.entries(subjects).map(([id,v])=>
+        '<Subject '+id+'> '+imagePromptReferences(v.description,subjects)
+    ).join(' ');
+    const summary=imagePromptReferences(extractPromptSection(sourcePrompt,'summary'),subjects);
+    const retention=imagePromptReferences(extractPromptSection(sourcePrompt,'retention_analysis'),subjects);
+    const refDefinitions=refs.map((r,i)=>{
+        const role=[r.assetName,r.assetUse].filter(Boolean).map(x=>shortText(x,100)).join('; ');
+        return '<Picture '+(i+1)+'> is reference image '+(i+1)+(r.name?' ('+r.name+')':'')+(role?', providing '+role:'')+'.';
+    }).join(' ');
     const styleText=style==='color'
-        ?`彩色电影分镜：写实电影感的厚涂质感，接近电影前期的概念关键帧；光源方向明确、明暗对比清晰，色彩只用来交代氛围、时间和主体关系，不要卡通化。${node.colorRules?'本片色彩规则：'+shortText(node.colorRules,220)+'。':''}`
-        :'单色纯线稿分镜：纯二维黑色墨线勾勒，白色背景，只保留轮廓线、结构线、透视线和少量动作线；线条干净明确，必要时用线宽变化区分前后关系。禁止任何彩色、灰色、灰阶、渐变、阴影、明暗排线、黑色填充块、材质纹理、体积渲染、光效、烟雾质感、照片感、厚涂和上色；不要用灰色或黑色块面表现明暗和体积。雨、浪花、烟尘、火焰、能量光只用少量黑色线条或留白符号示意；重点画清楚构图、景别、透视和动作，细节点到为止。';
-    const refText=refs.length?'人物、主体、道具和场景的外观以参考图为准（按传入顺序）：'+refs.map((r,i)=>`参考图${i+1}＝${r.name}${r.assetName?'「'+shortText(r.assetName,24)+'」':''}`).join('；')+'。':'';
-    const info=[row.scene&&`场景：${shortText(row.scene,160)}`,row.camera&&`机位与景别：${shortText(row.camera,160)}`,row.continuity&&`起止状态：${shortText(row.continuity,120)}`].filter(Boolean).join('；');
-    const title=`「${row.id}${row.title?' '+row.title:''}」`;
-    const head=n===1
-        ?[`【任务】为影视镜头${title}画一张单幅关键帧分镜图（不分格、不加格号），用于开拍前核对机位、构图与动作。`,
-          `【版式】画幅 ${cell}，画面里不要出现任何文字、字幕、对白框、logo 或水印。`]
-        :[`【任务】为影视镜头${title}画一张 ${n} 宫格分镜故事板（Storyboard Panel Sheet），用于开拍前核对机位、构图与动作调度。`,
-          `【版式】整张拼图画幅 ${sheet}，按 ${rows} 行 × ${cols} 列均匀排成 ${n} 个等大的分镜格，每格画幅 ${cell}；格与格之间用细白缝分隔，四周留窄白边。每格左上角用小号数字标注格号「1」至「${n}」，阅读顺序从左到右、从上到下。除格号外不要出现任何文字、字幕、对白框、logo 或水印。`];
-    const parts=[...head,`【画风】${styleText}`,
-        subjectText&&`【主体设定】${shortText(subjectText,1250)}`,
-        summaryText&&`【本镜动作目标】${shortText(replaceStoryboardReferences(summaryText,subjects,false),520)}`,
-        retentionText&&`【造型与状态保持】${shortText(replaceStoryboardReferences(retentionText,subjects,false),620)}`,
-        shotGroups.length>1&&`【多镜头规则】输入包含多个独立 Shot，逐格内容按镜头编号顺序排列；每个 Shot 至少占一格，同一 Shot 内才允许合并连续动作，不得把不同 Shot 的机位、构图或动作拼成同一个瞬间。`,
-        n===1?`【一致性】${refText||'人物与场景造型统一、比例准确。'}`
-             :`【一致性】这 ${n} 格是同一个镜头里按时间先后排列的关键瞬间：每格必须呈现不同的动作阶段或可见状态变化，不得重复同一姿势、同一瞬间或近似构图；同一人物或主体在每一格里的外形、比例、服装和道具保持一致，场景空间与光源方向连贯，镜头轴线不跳。${refText}`,
-        info&&`【镜头信息】${info}。`].filter(Boolean);
-    const fixed=parts.join('\n').length+40;
-    const per=Math.max(50,Math.floor((BOARD_PROMPT_LIMIT-fixed)/n)-14);
-    parts.push(n===1?'【画面内容】'+shortText(cells.join('；'),per)
-        :'【逐格内容】\n'+cells.map((c,i)=>`格 ${i+1}（${cellLabel(i,rows,cols)}）：${shortText(c,per)}`).join('\n'));
-    return {prompt:parts.join('\n').slice(0,BOARD_PROMPT_LIMIT),sheet,rows,cols,n};
+        ?'The storyboard uses a coherent cinematic color concept-art style with clearly readable lighting direction, controlled contrast, and colors that communicate atmosphere, time, and subject relationships. Use visible material, light, and texture details rather than vague quality terms.'+(node.colorRules?' Color direction: '+shortText(node.colorRules,220)+'.':'')
+        :'The storyboard is clean black-ink line art on a pure white background. Use only clear black contour lines, structural lines, perspective lines, and a few purposeful motion lines, with restrained line-weight variation to show depth. Keep every panel monochrome line art: no color, gray, grayscale, gradients, shading, hatching, filled black masses, material rendering, volumetric lighting, glow, smoke texture, photorealism, painting, or coloring. Represent rain, spray, dust, flames, and energy only with sparse black marks or white-space symbols. Prioritize readable composition, shot scale, perspective, and physical action.';
+    const title=(row.id||'')+(row.title?' — '+row.title:'');
+    const layout=n===1
+        ?'Create one storyboard keyframe for the film shot "'+title+'", for pre-production review of camera placement, composition, and action blocking. The canvas aspect ratio is '+cell+'; it is one image, not a panel grid.'
+        :'Create a storyboard sheet for the film shot "'+title+'" for pre-production review of camera placement, composition, and action blocking. The complete sheet has aspect ratio '+sheet+' and contains '+rows+' rows and '+cols+' columns ('+n+' equal panels), read left to right and top to bottom. Each panel has aspect ratio '+cell+', with thin white gutters and a narrow white outer margin. Put only the small panel number at the upper-left of each panel, numbered consecutively from 1 to '+n+'; no other lettering, captions, dialogue, logos, or watermarks.';
+    const cameraInfo=[
+        row.scene&&'Setting: '+shortText(row.scene,160)+'.',
+        row.camera&&'Camera framing and viewpoint: '+shortText(row.camera,160)+'.',
+        row.continuity&&'Continuity at the start and end: '+shortText(row.continuity,160)+'.'
+    ].filter(Boolean).join(' ');
+    const panelText=cells.map((c,i)=>{
+        const clean=imagePromptReferences(cleanBeat(c,subjects),subjects);
+        return n===1?'The single frozen moment shows: '+clean+'.':'Panel '+(i+1)+' ('+cellLabel(i,rows,cols)+'): show this distinct frozen moment and its visible physical result: '+clean+'.';
+    }).join(' ');
+    const parts=[
+        refDefinitions,
+        subjectDefinitions&&'Subject definitions: '+subjectDefinitions,
+        'The target image is '+(n===1?'one storyboard keyframe':'a '+rows+'-row by '+cols+'-column storyboard grid')+'. '+layout,
+        summary&&'Overall action and intended outcome: '+summary+'.',
+        retention&&'Preserve the following subject identities, designs, clothing, props, and state constraints: '+retention+'.',
+        cameraInfo,
+        'Visual style: '+styleText,
+        'Keep spatial topology, screen direction, character orientation, scale, lighting direction, and the camera axis consistent across panels. Each panel must depict a different point in the action, not a repeated pose. Show contact, balance, support, and cause-and-effect physically and clearly. '+panelText
+    ].filter(Boolean);
+    // H3 Image reference-edit prompts use one continuous paragraph; explicit Panel labels preserve grid reading order.
+    const prompt=parts.join(' ').replace(/\s+/g,' ').trim();
+    if(prompt.length>BOARD_PROMPT_LIMIT)throw new Error('故事板提示词过长（'+prompt.length+' 字符，当前上限 '+BOARD_PROMPT_LIMIT+'）；请精简主体设定或分镜描述，避免关键内容被截断。');
+    return {prompt,sheet,rows,cols,n};
 }
 function boardEffective(node,row){
     const o=row?.override||{},b=node.batch||{};
