@@ -981,28 +981,65 @@ function splitSubshots(text){
     const blocks=body.split(/(?=\[Shot\s*\d+\])/i).map(b=>b.trim()).filter(b=>/^\[Shot\s*\d+\]/i.test(b));
     return blocks.map(cleanBeat).filter(Boolean);
 }
-function splitStoryboardMoments(text,action){
-    // 故事板从自然语言分镜正文提取画面阶段，不读取 H3 六段式 prompt_zh。
+function splitStoryboardMoments(text,action,context={}){
+    // 以自然语言分镜为主线，按可见动作/状态变化拆格；不读取 H3 六段式 prompt_zh。
     let body=String(text||'').trim();
     if(!body)body=String(action||'').trim();
     if(!body)return [];
     body=body.replace(/^竖幅?\s*\d+[:：]\d+\s*[^。！？]*[。！？]?\s*/,'');
-    // 声音不属于静态画格；镜头运动只去掉运动指令，保留明确的结束构图。
-    body=body.replace(/(?:声音|音效|声场|音乐|配乐)(?:是|为|包括|：|:)[^。！？；;]*[。！？；;]?/g,' ');
+    // 结束构图是可见画面，应单独保留为最后一格；纯镜头运动则不进入逐格内容。
+    let ending='';
+    const endMatch=body.match(/(?:结束时|最终|最后)(?:镜头)?[^。！？；;]*?(?:中广景|中景|全景|完整入画|入画|停在)[^。！？；;]*/);
+    if(endMatch){ending=endMatch[0].replace(/^结束时|^最终|^最后/,'').trim();body=body.replace(endMatch[0],' ');}
     body=body.replace(/(?:镜头|摄影机)(?:做|向|从|以|在|跟随)[^，,。！？；;]*[，,]?/g,' ');
     body=body.replace(/(?:光源|照明|灯光)(?:是|为|从|由|位于)[^。！？；;]*[。！？；;]?/g,' ');
-    const chunks=body.split(/(?<=[。！？；;])/).map(x=>x.trim()).filter(Boolean);
+    // 逗号只用于划分动作子句，不直接把碎片交给模型；后面会补回省略的动作主体。
+    const clauses=body.split(/[，,：:；;。！？\n]+/).map(x=>x.trim()).filter(Boolean);
     const out=[];
-    for(const chunk of chunks){
-        for(let part of chunk.split(/(?<=[，,：:])/).map(x=>x.trim()).filter(Boolean)){
-            part=part.replace(/^[，,。；;：:]+|[，,。；;：:]+$/g,'').trim();
-            if(part.length<5)continue;
-            if(/^(竖幅|真人写实电影画面|画幅|声音|音效|声场|音乐|配乐|镜头运动|镜头做|光源|灯光|侧机位|正面机位|俯拍|仰拍|从\s*@?图片\d+.*横看)/.test(part))continue;
-            if(/声音|音效|声场|回声|声响|升调|摩擦声|出鞘的声音/.test(part))continue;
-            out.push(part);
+    let subject='';
+    const updateSubject=part=>{
+        const m=part.match(/@图片\d+\s*里的\s*([^，,。；;：:]+?)(?=(?:从|正|正在|向|把|将|沿|的|手|身体|站|走|跨|抽)|$)/);
+        if(m&&m[1])subject=m[1].trim();
+        else{
+            const n=part.match(/(?:阿蘅|义体杀手甲|杀手甲|杀手乙|轿厢|电梯)/);
+            if(n)subject=n[0];
+        }
+    };
+    for(let part of clauses){
+        part=part.replace(/^[，,。；;：:]+|[，,。；;：:]+$/g,'').trim();
+        if(part.length<5)continue;
+        if(/^(竖幅|真人写实电影画面|画幅|声音|音效|声场|音乐|配乐|镜头运动|镜头做|光源|灯光|侧机位|正面机位|俯拍|仰拍|从\s*@?图片\d+.*横看)/.test(part))continue;
+        // 声音可能嵌在动作句中，必须在子句层过滤，而不只过滤“声音是……”段落。
+        if(/声音|音效|声场|回声|声响|升调|摩擦声|出鞘的声音|绞盘的余响|压过/.test(part))continue;
+        if(/^(?:背后是|背景是|场景是|画面为|机位为)/.test(part))continue;
+        if(/^(?:镜头|摄影机)/.test(part))continue;
+        // 将省略主语的连续动作补成完整句，避免“反手把……”这种孤立碎片。
+        if(subject&&/^(?:反手|随后|接着|然后|再|同时|并且|并|继续|他的|她的|其)/.test(part)){
+            if(/^他的/.test(part))part=subject+'的'+part.slice(2);
+            else if(/^她的/.test(part))part=subject+'的'+part.slice(2);
+            else if(/^其/.test(part))part=subject+part.slice(1);
+            else part=subject+part;
+        }
+        updateSubject(part);
+        // “逐节展开”本身包含连续过程：拆成中间展开态与完全展开态，不凭空添加新动作。
+        const unfold=part.match(/^(.*?)(?:沿[^，,]+)?(?:逐节|逐段|依次|分段)展开(?:成|为)(.+)$/);
+        if(unfold){
+            const who=unfold[1].trim();
+            const result=unfold[2].trim();
+            out.push((who?who+' ':'')+'沿结构缝隙开始逐节展开，复合刃处于展开过程中的中间状态');
+            out.push((who?who+' ':'')+'完全展开成'+result);
+            continue;
+        }
+        out.push(part);
+    }
+    // 连续的刃缘点亮与反光属于同一个可见光效阶段，合并为一格，避免同一瞬间被拆成两格。
+    for(let i=0;i<out.length-1;i++){
+        if(/(?:刃的边缘|刃缘).*(?:亮起|点亮)/.test(out[i])&&/^(?:青光|蓝光|光芒).*(?:反射|映在)/.test(out[i+1])){
+            out.splice(i,2,out[i]+'，'+out[i+1]);break;
         }
     }
-    return out.filter(x=>! /^(?:背后是|背景是|场景是|画面为|机位为)/.test(x));
+    if(ending)out.push('镜头最终构图：'+ending);
+    return out;
 }
 function fitBeats(beats,n){
     beats=beats.filter(Boolean);
@@ -1041,9 +1078,10 @@ function composeBoardPrompt(node,row,refs,style){
     const cell=node.cellRatio||'16:9';
     const {rows,cols,sheet,n}=boardLayoutOf(row.grid,cell);
     const beatsSrc=splitSubshots(row.prompt);
-    // 故事板使用自然语言分镜/动作字段拆画面，不读取 H3 六段式 prompt_zh。
-    let beats=beatsSrc.length?beatsSrc:splitStoryboardMoments(row.prompt,row.action);
-    if(!beats.length)beats=[String(row.boardBrief||row.prompt||'').trim()].filter(Boolean);
+    // 只有用户明确提供 [Shot N] 子镜结构时才按子镜解析；普通自然语言统一走动作阶段拆解。
+    const hasExplicitShots=/\[Shot\s*\d+\]/i.test(String(row.prompt||''));
+    const beats=hasExplicitShots&&beatsSrc.length?beatsSrc:splitStoryboardMoments(row.prompt,row.action,row);
+    if(!beats.length)throw new Error('没有提取到可用的可见动作阶段；请补充分镜正文或动作描述。');
     const cells=fitBeats(beats,n);
     const styleText=style==='color'
         ?'彩色电影分镜：写实电影感的厚涂质感，接近电影前期的概念关键帧；光源方向明确、明暗对比清晰，色彩只用来交代氛围、时间和主体关系，不要卡通化。'+(node.colorRules?'本片色彩规则：'+shortText(node.colorRules,220)+'。':'')
@@ -1159,7 +1197,7 @@ function boardRowFromShot(s,assetIds,cellRatio='16:9'){
     const prompt=String(s.nl_prompt_zh||s.nl||s.board_prompt_zh||'');
     const boardBrief=String(s.board_prompt_zh||'');
     // 没有宫格数（或不是数字）时按子镜数估算：≤4 个子镜 4 宫格，依次往上，最多 9 宫格。
-    const grid=layoutKey(s.board_grid_count??s.gridCount,cellRatio)||layoutKey(Math.max(4,splitStoryboardMoments(prompt,s.action).length),cellRatio);
+    const grid=layoutKey(s.board_grid_count??s.gridCount,cellRatio)||layoutKey(Math.max(4,splitStoryboardMoments(prompt,s.action,s).length),cellRatio);
     return {id,title:String(s.title||''),grid,prompt,nl:String(s.nl_prompt_zh||s.nl||''),boardBrief,camera:String(s.camera||''),scene:String(s.scene||''),action:String(s.action||''),continuity:String(s.continuity||''),
         referenceIds:[...new Set(refs)],kind:'board',override:null};
 }
