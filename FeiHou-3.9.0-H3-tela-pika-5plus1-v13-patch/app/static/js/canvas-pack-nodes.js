@@ -1024,12 +1024,14 @@ function splitStoryboardMoments(text,action,context={}){
             continue;
         }
         // 省略主语按最近一个明确人物补齐，保证每格都是完整可读的画面句。
-        if(subject&&/^(?:他的|她的|其|用|顺着|同时|随后|接着|然后|再|并|让|使|整个人|身体)/.test(part)){
+        if(subject&&/^(?:他的|她的|其|用|把|顺着|同时|随后|接着|然后|再|并|让|使|整个人|身体|消失)/.test(part)){
             if(/^他的/.test(part)||/^她的/.test(part)||/^其/.test(part))part=subject+part.slice(2);
-            else if(/^整个人/.test(part)||/^身体/.test(part))part=subject+part;
+            else if(/^整个人/.test(part)||/^身体/.test(part)||/^消失/.test(part))part=subject+part;
             else part=subject+part;
         }
         updateSubject(part);
+        // NL 正文若明确写了“逐节展开”，即使 action 摘要省略“逐节”，仍按原始动作的渐进过程拆两格。
+        if(/逐节展开/.test(nl)&&/展开(?:成|为)/.test(part)&&!/(?:逐节|逐段|依次|分段)展开/.test(part))part=part.replace(/展开(?=成|为)/,'逐节展开');
         // “逐节/逐段展开”包含一个明确的中间展开态与完全展开态，可拆成两个连续关键帧。
         const unfold=part.match(/^(.*?)(沿[^，,]+)?(逐节|逐段|依次|分段)展开(?:成|为)(.+)$/);
         if(unfold){
@@ -1040,6 +1042,7 @@ function splitStoryboardMoments(text,action,context={}){
         }
         // 连续动作中的“用……”是上一动作的具体执行方式，合并成一个完整瞬间。
         if(out.length&&/^用/.test(part)){out[out.length-1]+='，'+part;continue;}
+        if(out.length&&/^(?:拦住去路|挡住去路|拦住)/.test(part)&&/(?:走出来|走出|出现)/.test(out[out.length-1])){out[out.length-1]+='，'+part;continue;}
         out.push(part);
     }
     // 同一主体连续的姿态补充并入前一格，避免把“站着”与“手掌摊开”拆成两个近似画面。
@@ -1047,6 +1050,17 @@ function splitStoryboardMoments(text,action,context={}){
         if(/(?:站在|站立|停在)/.test(out[i])&&/^(?:手掌|右手|左手|双手|手臂|身体)/.test(out[i+1])){
             out.splice(i,2,out[i]+'，'+out[i+1]);i--;
         }
+        if(/^先(?:吸气|呼气|深呼吸)/.test(out[i])&&/(?:血管|扩张|起伏)/.test(out[i+1])){
+            out.splice(i,2,out[i]+'，'+out[i+1]);i--;
+        }
+    }
+    // 从自然语言正文中提取 @图片N 与主体名称的对应关系，把引用补到 action 生成的格子里。
+    const refMap=[];
+    const refRe=/@图片(\\d+)\\s*(?:里的|里)?\\s*([^，,。；;：:]+?)(?=(?:从|正|正在|把|将|沿|侧身|右手|左手|挥|抬|跨|抽|外侧|横看|$))/g;
+    let rm;while((rm=refRe.exec(nl))!==null){const alias=rm[2].replace(/^(?:那把|那口|那个|那名)/,'').trim();if(alias.length>=2)refMap.push({id:rm[1],alias});}
+    for(let i=0;i<out.length;i++){
+        const hit=refMap.find(x=>out[i].includes(x.alias));
+        if(hit&&!out[i].includes('@图片'+hit.id))out[i]='@图片'+hit.id+' 参考主体：'+out[i];
     }
     // 刃缘点亮与青光反射属于同一个视觉效果阶段。
     for(let i=0;i<out.length-1;i++){
