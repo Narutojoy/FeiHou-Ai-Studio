@@ -1139,15 +1139,17 @@ function storyboardCellReferences(cells,refs){
             if(!matched.some(m=>m.asset.index===x.index))matched.push({asset:x,alias:''});
         }
         // 道具在连续动作中保持可见/携带状态时，沿用上一格已建立的道具关联。
+        const carriedProps=[];
         if(!hasPlural&&actionLike&&matched.some(x=>x.asset.character)){
-            for(const x of activeProps)if(!matched.some(m=>m.asset.index===x.index))matched.push({asset:x,alias:''});
+            for(const x of activeProps)if(!matched.some(m=>m.asset.index===x.index)){matched.push({asset:x,alias:''});carriedProps.push(x);}
         }
         const chosen=[...new Map(matched.map(x=>[x.asset.index,x])).values()].sort((x,y)=>x.asset.index-y.asset.index);
-        // 把引用放在对应主体名称之前，而不是把所有引用集中堆在格子开头。
+        // 把引用放在对应主体名称之前，并用资产完整名称消除简称歧义。
         for(const item of chosen.filter(x=>x.alias).sort((x,y)=>body.indexOf(y.alias)-body.indexOf(x.alias))){
             const pos=body.indexOf(item.alias);
             if(pos>=0&&!body.slice(Math.max(0,pos-16),pos).includes('@图片'+item.asset.index)){
-                body=body.slice(0,pos)+'@图片'+item.asset.index+' '+body.slice(pos);
+                const before=body.slice(0,pos),after=body.slice(pos+item.alias.length);
+                body=before+(before&&!/\s$/.test(before)?' ':'')+'@图片'+item.asset.index+' '+(item.asset.canonical||item.alias)+after;
             }
         }
         const prefix=[];
@@ -1160,7 +1162,10 @@ function storyboardCellReferences(cells,refs){
             const tag='@图片'+x.index;
             if(!body.includes(tag))prefix.push(tag+(x.canonical?' '+x.canonical:''));
         }
-        if(prefix.length)body=prefix.join(' ')+' '+body;
+        if(prefix.length)body=prefix.join(' ')+body;
+        if(carriedProps.length){
+            body+='，背驮 '+carriedProps.map(x=>'@图片'+x.index+' '+x.canonical).join('、')+' 保持一致';
+        }
         out.push(body);
         const currentChars=chosen.filter(x=>x.asset.character);
         const currentProps=chosen.filter(x=>x.asset.prop);
