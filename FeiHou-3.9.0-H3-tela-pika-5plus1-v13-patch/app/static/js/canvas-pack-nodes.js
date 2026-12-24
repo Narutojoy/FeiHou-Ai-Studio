@@ -894,6 +894,20 @@ function applyAssetVoicePrompt(prompt,visual,audio){
     };
     out=insertBefore(out,'summary',subjectLines);
     out=insertBefore(out,'detailed_description',retentionLines);
+    // 在画面描述中给对应角色补稳定的说话人 ID，便于 H3 把对白与 Audio 音色绑定。
+    const detailAt=out.search(/\\n\\s*detailed_description\\s*[:：]/i);
+    if(detailAt>=0){
+        const tail=out.slice(detailAt+1);
+        const nextSection=tail.search(/\\n\\s*(?:overall_soundscape|non_diegetic_music)\\s*[:：]/i);
+        const detailEnd=nextSection>=0?detailAt+1+nextSection:out.length;
+        let detail=out.slice(detailAt,detailEnd);
+        for(const b of bindings){
+            const m=String(b.speaker).match(/<Subject\\s*(\\d+)>/i);
+            if(!m)continue;
+            detail=detail.replace(new RegExp(`(<Subject\\s*${m[1]}>)(?!\\s*\\(${b.speakerId}\\))`,'g'),`$1 (${b.speakerId})`);
+        }
+        out=out.slice(0,detailAt)+detail+out.slice(detailEnd);
+    }
     return out;
 }
 async function shotExecute(node,row){
