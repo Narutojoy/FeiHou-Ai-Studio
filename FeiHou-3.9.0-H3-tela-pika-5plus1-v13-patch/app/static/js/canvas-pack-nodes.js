@@ -11,8 +11,32 @@ const H3_RATIOS=['16:9','9:16','1:1','4:3','3:4','3:2','2:3','21:9'];
 const API_RES=['','480p','720p','1080p'];
 // H3-tela 本地模型目录：制作包节点直接调用现有 durable generation 通道，不经过 ComfyUI。
 let packTelaConfig=null, packTelaConfigPromise=null, packTelaConfigRetryTimer=null, packTelaConfigRetries=0;
+let packTelaConfigError='';
 function hasPackTelaLatentUpscaler(d=packTelaConfig){
     return Array.isArray(d?.latent_upscalers)&&d.latent_upscalers.some(x=>x&&x.file);
+}
+function packTelaConfigDiagnosticHtml(){
+    const d=packTelaConfig?.diagnostics||{};
+    const list=Array.isArray(packTelaConfig?.latent_upscalers)?packTelaConfig.latent_upscalers:[];
+    const usable=list.filter(x=>x&&x.file);
+    const rows=[
+        ['请求接口','/api/tela/canvas/config'],
+        ['接口状态',packTelaConfig?'HTTP 200':'请求失败'],
+        ['连接错误',packTelaConfigError||'无'],
+        ['FeiHou 适配层版本',packTelaConfig?.version||'未返回'],
+        ['Studio 版本',d.studio_version||'未返回'],
+        ['Studio 端口',d.studio_port||'未返回'],
+        ['Studio 程序目录',d.studio_root||'未返回'],
+        ['模型目录',Array.isArray(d.model_dirs)?d.model_dirs.join('；'):(d.models_dir||'未返回')],
+        ['Studio 原始 latent_upscalers 数量',d.latent_upscalers_count??'未返回'],
+        ['接口返回条目数量',list.length],
+        ['其中含 file 的条目',usable.length],
+        ['配置字段',Array.isArray(d.config_keys)?d.config_keys.join(', '):'旧版适配层未提供'],
+    ];
+    const line=rows.map(([k,v])=>'<div><b>'+esc(k)+'：</b>'+esc(v)+'</div>').join('');
+    const files=usable.length?usable.map(x=>'<div>'+esc(x.name||'未命名')+'<br><small>'+esc(x.file)+'</small></div>').join(''):'<div>没有可用条目</div>';
+    const missing=!packTelaConfig?'接口没有返回成功数据':!d.studio_root?'适配层没有提供诊断字段，可能仍在运行旧版 tela_addon.py':!usable.length?'Studio 返回的 latent_upscalers 为空或条目缺少 file':'模型列表已返回';
+    return '<div class="pk-lup-diagnostic-body"><div><b>诊断结论：</b>'+esc(missing)+'</div>'+line+'<div class="pk-lup-files"><b>模型文件：</b>'+files+'</div></div>';
 }
 function schedulePackTelaConfigRetry(){
     if(packTelaConfigRetryTimer||packTelaConfigRetries>=8)return;
@@ -22,11 +46,13 @@ function schedulePackTelaConfigRetry(){
 function loadPackTelaConfig(force=false){
     if(packTelaConfig&&!force&&hasPackTelaLatentUpscaler())return Promise.resolve(packTelaConfig);
     if(packTelaConfigPromise)return packTelaConfigPromise;
-    packTelaConfigPromise=fetch('/api/tela/canvas/config',{cache:'no-store'}).then(r=>{
-        if(!r.ok)throw new Error('H3-tela Studio 未连接');
-        return r.json();
+    packTelaConfigPromise=fetch('/api/tela/canvas/config',{cache:'no-store'}).then(async r=>{
+        const body=await r.json().catch(()=>({}));
+        if(!r.ok)throw new Error(body.detail||body.error||('接口请求失败（HTTP '+r.status+'）'));
+        return body;
     }).then(d=>{
         if(!d||d.ok===false)throw new Error(d?.detail||d?.error||'H3-tela Studio 未连接');
+        packTelaConfigError='';
         packTelaConfig=d;
         if(hasPackTelaLatentUpscaler()){
             packTelaConfigRetries=0;
@@ -37,8 +63,9 @@ function loadPackTelaConfig(force=false){
         }
         window.dispatchEvent(new Event('feihou-pack-models-updated'));
         return d;
-    }).catch(()=>{
+    }).catch(err=>{
         packTelaConfig=null;
+        packTelaConfigError=String(err?.message||err||'未知连接错误');
         // Studio 可能在画布页面打开后才启动；首次失败不能永久缓存成“没有模型”。
         schedulePackTelaConfigRetry();
         return null;
@@ -93,7 +120,7 @@ function telaVideoPackControls(scope,v={},row=false){
         <label class="pk-check" title="使用 Studio 的 Latent Upscaler，把 Pika Flex 的 6 步 K6 sigma 按 5+1 分段续采。"><input type="checkbox" ${bool}="telaLupEnabled" ${split?'checked':''} ${splitUnavailable&&!split?'disabled':''}>Pika 6 步二采（5+1）</label>
         ${split?`<label>Latent 放大模型${selectHtml(`${a}="telaLupModel"`,lupOpts,selectedLup,follow)}</label>
         <label>放大倍数${selectHtml(`${a}="telaLupScale"`,TELA_LUP_SCALE_OPTS,String(v.telaLupScale??1.5),follow)}</label>
-        ${win?'<span class="pk-note">长视频窗口化与分段二采不能同时使用；请关闭窗口化或缩短到单窗口。</span>':''}`:!pika?'<span class="pk-note">选择 Pika Flex LoRA 后可启用 5+1 分段二采。</span>':lupOpts.length<2?'<span class="pk-note">Studio 接口尚未返回可用的 H3 Latent 放大模型。<button type="button" class="pk-inline-action" data-pk-refresh-latent>重新检测模型目录</button></span>':''}
+        ${win?'<span class="pk-note">长视频窗口化与分段二采不能同时使用；请关闭窗口化或缩短到单窗口。</span>':''}`:!pika?'<span class="pk-note">选择 Pika Flex LoRA 后可启用 5+1 分段二采。</span>':lupOpts.length<2?'<span class="pk-note">Studio 接口尚未返回可用的 H3 Latent 放大模型。<button type="button" class="pk-inline-action" data-pk-refresh-latent>重新检测模型目录</button><details class="pk-lup-diagnostic"><summary>查看连接诊断</summary>'+packTelaConfigDiagnosticHtml()+'</details></span>':''}
         <label class="pk-check" title="超过窗口帧数时启用分窗生成；这不是镜头间接续。"><input type="checkbox" ${bool}="telaWindowEnabled" ${win?'checked':''} ${split&&!win?'disabled':''}>长视频窗口化</label>
         <label>窗口帧数${selectHtml(`${a}="telaWindowFrames"`,TELA_WINDOW_FRAMES,String(v.telaWindowFrames??141),follow)}</label>
         <label>重叠帧数${selectHtml(`${a}="telaWindowOverlap"`,TELA_WINDOW_OVERLAP,String(v.telaWindowOverlap??39),follow)}</label>`;
@@ -3026,6 +3053,11 @@ const css=`
 .pk-check{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
 .pk-check input{appearance:auto;-webkit-appearance:checkbox;width:15px;height:15px;margin:0;accent-color:#9b7bea}
 .pk-note{color:var(--muted);font-size:12px;margin-top:6px}
+.pk-lup-diagnostic{margin-top:7px;color:var(--text);font-size:11px;max-width:100%;white-space:normal}
+.pk-lup-diagnostic summary{cursor:pointer;color:var(--strong);user-select:none}
+.pk-lup-diagnostic-body{margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--soft);line-height:1.55;overflow-wrap:anywhere}
+.pk-lup-files{margin-top:5px}
+.pk-lup-files small{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
 .pk-prompt{width:100%;flex:1;min-height:128px;margin-top:6px;resize:vertical;box-sizing:border-box;background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:13px/1.6 inherit;font-family:inherit;outline:0}
 .pk-prompt:focus{border-color:var(--strong)}
 .pk-dirty{color:#d97706;font-size:12px;margin-top:4px}
