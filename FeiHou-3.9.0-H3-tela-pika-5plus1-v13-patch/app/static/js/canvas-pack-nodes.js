@@ -660,14 +660,14 @@ function shotEffective(node,row){
 }
 function shotRefs(node,row){
     const assets=assetImages(node);
-    const out=[],voiceRefs=[],problems=[];
+    const out=[],voiceRefs=[],voiceIds=new Set(),problems=[];
     for(const ref of row.refs||[]){
         if(ref.type==='asset'){
             const a=assets.get(ref.id);
             if(!a){problems.push(`没有连接包含 ${ref.id} 的资产节点`);continue;}
             if(a.missing){problems.push(`资产 ${ref.id} 还没有定稿图`);continue;}
             out.push({...a.img,name:ref.id,assetId:ref.id,kind:'image',nodeId:a.row.childId});
-            if(a.voiceAudio?.url)voiceRefs.push({...a.voiceAudio,name:a.voiceAudio.name||`${a.row.name||ref.id} 角色音色`,kind:'audio',voiceAssetId:ref.id,voiceAssetName:a.row.name||ref.id});
+            if(a.voiceAudio?.url&&!voiceIds.has(ref.id)){voiceIds.add(ref.id);voiceRefs.push({...a.voiceAudio,name:a.voiceAudio.name||`${a.row.name||ref.id} 角色音色`,kind:'audio',voiceAssetId:ref.id,voiceAssetName:a.row.name||ref.id});}
         }else if(ref.url)out.push({url:ref.url,name:ref.name||'',kind:ref.kind||mediaKindForItem(ref)});
     }
     // 角色音频统一排在手动参考素材之后，保证 <Audio N> 编号稳定。
@@ -885,12 +885,12 @@ function applyAssetVoicePrompt(prompt,visual,audio){
     }
     if(!bindings.length)return prompt;
     let out=String(prompt||'');
-    out=out.split('\n').filter(line=>!/^Voice identity binding \\(asset audio\\):/i.test(line)&&!/^<Audio\\s*\\d+>.*asset-bound voice timbre/i.test(line)).join('\n');
+    out=out.split('\n').filter(line=>!/^Voice identity binding \(asset audio\):/i.test(line)&&!/^<Audio\s*\d+>.*asset-bound voice timbre/i.test(line)).join('\n');
     const subjectLines=bindings.map(b=>`Voice identity binding (asset audio): ${b.speaker} (${b.speakerId}) uses <Audio ${b.audioIndex}> as its voice-timbre reference; reference only, do not copy the recording's words.`);
     const retentionLines=bindings.map(b=>`<Audio ${b.audioIndex}> (throughout [Shot 1]): asset-bound voice timbre reference for ${b.speaker} (${b.speakerId}); use reference, not fully_copy.`);
     const insertBefore=(text,section,lines)=>{
-        const re=new RegExp(`(\\n\\s*${section}\\s*[:：])`,'i');
-        return re.test(text)?text.replace(re,`\\n${lines.join('\\n')}\\n$1`):text+`\\n${lines.join('\\n')}`;
+        const re=new RegExp(`(\n\\s*${section}\\s*[:：])`,'i');
+        return re.test(text)?text.replace(re,`\n${lines.join('\n')}\n$1`):text+`\n${lines.join('\n')}`;
     };
     out=insertBefore(out,'summary',subjectLines);
     out=insertBefore(out,'detailed_description',retentionLines);
