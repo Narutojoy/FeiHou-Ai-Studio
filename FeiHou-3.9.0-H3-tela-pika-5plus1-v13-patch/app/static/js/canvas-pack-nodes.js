@@ -870,58 +870,48 @@ function shotChild(node,row,engine){
 }
 /* 仅把资产节点绑定的角色音频模式写入 H3 六段提示词；不读取或修改故事板。 */
 function applyAssetVoicePrompt(prompt,visual,audio){
-    const images=visual.filter(r=>mediaKindForItem(r)==='image');
-    const bindings=[],seen=new Set();
-    for(const ref of audio){
-        const id=String(ref.voiceAssetId||'');
-        if(!id||seen.has(id))continue;
-        seen.add(id);
-        const imageIndex=images.findIndex(x=>String(x.assetId||x.name||'')===id)+1;
-        if(!imageIndex)continue;
-        const audioIndex=audio.indexOf(ref)+1;
-        const subjectMatch=String(prompt).match(new RegExp(`<Subject\\s*(\\d+)>[^\\n]*<Picture\\s*${imageIndex}>`,'i'));
-        const speaker=subjectMatch?`<Subject ${subjectMatch[1]}>`:`the character shown in <Picture ${imageIndex}>`;
-        const speakerId=`S${bindings.length+1}`;
-        bindings.push({imageIndex,audioIndex,speaker,speakerId,voiceMode:ref.voiceMode==='fully_copy'?'fully_copy':'reference'});
-    }
-    if(!bindings.length)return prompt;
-    let out=String(prompt||'');
-    out=out.split('\\n').filter(line=>!/^Voice identity binding \\(asset audio\\):/i.test(line)&&!/^<Audio\\s*\\d+>.*(?:asset-bound voice|fully_copy - reuse the complete source)/i.test(line)).join('\\n');
-    const subjectLines=bindings.map(b=>b.voiceMode==='fully_copy'
-        ? `<Audio ${b.audioIndex}> is the original recording bound to ${b.speaker}; reuse the supplied audio signal in full, including its original spoken content.`
-        : `Voice identity binding (asset audio): ${b.speaker} (${b.speakerId}) uses <Audio ${b.audioIndex}> as its voice-timbre reference; generate new dialogue and do not copy the recording's words.`);
-    const retentionLines=bindings.map(b=>b.voiceMode==='fully_copy'
-        ? `<Audio ${b.audioIndex}> (throughout [Shot 1]): fully_copy - reuse the complete source recording as the target video's audio, preserving its original content and timing.`
-        : `<Audio ${b.audioIndex}> (throughout [Shot 1]): reference - use as the voice-timbre reference for ${b.speaker} (${b.speakerId}); generate new dialogue without copying the source recording.`);
-    const insertBefore=(text,section,lines)=>{
-        const re=new RegExp(`(\\n\\s*${section}\\s*[:：])`,'i');
-        return re.test(text)?text.replace(re,`\\n${lines.join('\\n')}\\n$1`):text+`\\n${lines.join('\\n')}`;
-    };
-    out=insertBefore(out,'summary',subjectLines);
-    out=insertBefore(out,'detailed_description',retentionLines);
-    if(bindings.some(b=>b.voiceMode==='fully_copy')){
-        out=out.replace(/(summary\\s*[:：]\\s*\\n?)(\\s*)\\[([^\\]]*)\\]/i,(m,head,space,tags)=>{
-            const parts=tags.split(/\\s*\\+\\s*/).map(x=>x.trim());
-            if(!parts.includes('audio reuse'))parts.push('audio reuse');
-            return head+space+'['+parts.join(' + ')+']';
-        });
-    }
-    // 只有参考音色模式才需要将新生成对白绑定到说话人 ID。
-    const detailAt=out.search(/\\n\\s*detailed_description\\s*[:：]/i);
-    if(detailAt>=0){
-        const tail=out.slice(detailAt+1);
-        const nextSection=tail.search(/\\n\\s*(?:overall_soundscape|non_diegetic_music)\\s*[:：]/i);
-        const detailEnd=nextSection>=0?detailAt+1+nextSection:out.length;
-        let detail=out.slice(detailAt,detailEnd);
-        for(const b of bindings){
-            if(b.voiceMode==='fully_copy')continue;
-            const m=String(b.speaker).match(/<Subject\\s*(\\d+)>/i);
-            if(!m)continue;
-            detail=detail.replace(new RegExp(`(<Subject\\s*${m[1]}>)(?!\\s*\\(${b.speakerId}\\))`,'g'),`$1 (${b.speakerId})`);
-        }
-        out=out.slice(0,detailAt)+detail+out.slice(detailEnd);
-    }
-    return out;
+ const images=visual.filter(r=>mediaKindForItem(r)==='image'),bindings=[],seen=new Set();
+ for(const ref of audio){
+  const id=String(ref.voiceAssetId||'');if(!id||seen.has(id))continue;seen.add(id);
+  const imageIndex=images.findIndex(x=>String(x.assetId||x.name||'')===id)+1;if(!imageIndex)continue;
+  const audioIndex=audio.indexOf(ref)+1;
+  const subjectMatch=String(prompt).match(new RegExp(`<Subject\\s*(\\d+)>[^\\n]*<Picture ${imageIndex}>`,'i'));
+  const speaker=subjectMatch?`<Subject ${subjectMatch[1]}>`:`the character shown in <Picture ${imageIndex}>`;
+  const speakerId=`S${bindings.length+1}`;
+  bindings.push({imageIndex,audioIndex,speaker,speakerId,voiceMode:ref.voiceMode==='fully_copy'?'fully_copy':'reference'});
+ }
+ if(!bindings.length)return prompt;
+ let out=String(prompt||'');
+ out=out.split('\n').filter(line=>!/^Voice identity binding \(asset audio\):/i.test(line)&&!/^<Audio\s*\d+>.*(?:asset-bound voice|fully_copy - reuse the complete source)/i.test(line)).join('\n');
+ const subjectLines=bindings.map(b=>b.voiceMode==='fully_copy'
+  ? `<Audio ${b.audioIndex}> is the original recording bound to ${b.speaker}; reuse the supplied audio signal in full, including its original spoken content.`
+  : `Voice identity binding (asset audio): ${b.speaker} (${b.speakerId}) uses <Audio ${b.audioIndex}> as its voice-timbre reference; generate new dialogue and do not copy the recording's words.`);
+ const retentionLines=bindings.map(b=>b.voiceMode==='fully_copy'
+  ? `<Audio ${b.audioIndex}> (throughout [Shot 1]): fully_copy - reuse the complete source recording as the target video's audio, preserving its original content and timing.`
+  : `<Audio ${b.audioIndex}> (throughout [Shot 1]): reference - use as the voice-timbre reference for ${b.speaker} (${b.speakerId}); generate new dialogue without copying the source recording.`);
+ const insertBefore=(text,section,lines)=>{
+  const re=new RegExp(`(\\n\\s*${section}\\s*[:：])`,'i');
+  return re.test(text)?text.replace(re,`\\n${lines.join('\\n')}\\n$1`):text+`\\n${lines.join('\\n')}`;
+ };
+ out=insertBefore(out,'summary',subjectLines);out=insertBefore(out,'detailed_description',retentionLines);
+ if(bindings.some(b=>b.voiceMode==='fully_copy')){
+  out=out.replace(/(summary\s*[:：]\s*\n?)(\s*)\[([^\]]*)\]/i,(m,head,space,tags)=>{
+   const parts=tags.split(/\s*\+\s*/).map(x=>x.trim());if(!parts.includes('audio reuse'))parts.push('audio reuse');
+   return head+space+'['+parts.join(' + ')+']';
+  });
+ }
+ const detailAt=out.search(/\n\s*detailed_description\s*[:：]/i);
+ if(detailAt>=0){
+  const tail=out.slice(detailAt+1),nextSection=tail.search(/\n\s*(?:overall_soundscape|non_diegetic_music)\s*[:：]/i);
+  const detailEnd=nextSection>=0?detailAt+1+nextSection:out.length;let detail=out.slice(detailAt,detailEnd);
+  for(const b of bindings){
+   if(b.voiceMode==='fully_copy')continue;
+   const m=String(b.speaker).match(/<Subject\s*(\d+)>/i);if(!m)continue;
+   detail=detail.replace(new RegExp(`(<Subject\\s*${m[1]}>)(?!\\s*\\(${b.speakerId}\\))`,'g'),`$1 (${b.speakerId})`);
+  }
+  out=out.slice(0,detailAt)+detail+out.slice(detailEnd);
+ }
+ return out;
 }
 async function shotExecute(node,row){
     const eff=shotEffective(node,row);
