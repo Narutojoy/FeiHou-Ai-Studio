@@ -1256,7 +1256,7 @@ function boardPreviewContent(node,row){
         const cells=built.cells||[];
         const missingHtml=missing.length?'<div class="pk-file err">以下参考资产尚未定稿，本次生成不会带入：'+esc(missing.join('、'))+'</div>':'';
         const beatHtml='<div class="pk-note">逐格拆解 · '+cells.length+' / '+built.n+' 格</div><ol class="pk-board-beats">'+cells.map((x,i)=>'<li><b>格 '+(i+1)+'：</b>'+esc(x)+'</li>').join('')+'</ol>';
-        return missingHtml+beatHtml+'<div class="pk-note">最终发送给生图模型的完整提示词</div><pre class="pk-board-prompt-text">'+esc(built.prompt)+'</pre><div class="pk-acts"><button type="button" data-pk="copy-board-prompt">复制完整提示词</button></div>';
+        return missingHtml+beatHtml+'<div class="pk-note">最终发送给生图模型的完整提示词</div><textarea class="pk-board-prompt-text" readonly spellcheck="false" aria-label="最终发送给生图模型的完整提示词" style="display:block;width:100%;min-height:240px;max-height:60vh;box-sizing:border-box;resize:vertical;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;cursor:text;pointer-events:auto">'+esc(built.prompt)+'</textarea><div class="pk-acts"><button type="button" data-pk="copy-board-prompt">复制完整提示词</button></div>';
     }catch(err){
         return '<div class="pk-file err">暂时无法拼接提示词：'+esc(err?.message||String(err))+'</div>';
     }
