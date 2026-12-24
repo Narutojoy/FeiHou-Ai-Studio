@@ -1153,7 +1153,7 @@ function storyboardCellReferences(cells,refs){
             }
         }
         const prefix=[];
-        for(const item of chosen.filter(x=>!x.alias)){
+        for(const item of chosen.filter(x=>!x.alias&&!carriedProps.some(p=>p.index===x.asset.index))){
             const tag='@图片'+item.asset.index;
             if(!body.includes(tag))prefix.push(tag+(item.asset.canonical?' '+item.asset.canonical:''));
         }
