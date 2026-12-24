@@ -66,6 +66,7 @@ function loadPackTelaConfig(force=false){
     }).catch(err=>{
         packTelaConfig=null;
         packTelaConfigError=String(err?.message||err||'未知连接错误');
+        window.dispatchEvent(new Event('feihou-pack-models-updated'));
         // Studio 可能在画布页面打开后才启动；首次失败不能永久缓存成“没有模型”。
         schedulePackTelaConfigRetry();
         return null;
