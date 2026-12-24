@@ -928,7 +928,7 @@ function applyAssetVoicePrompt(prompt,visual,audio){
   }
   out=out.slice(0,detailAt)+detail+out.slice(detailEnd);
  }
- return out;
+ return out.replace(/\n{3,}/g,'\n\n').trim();
 }
 async function shotExecute(node,row){
     const eff=shotEffective(node,row);
