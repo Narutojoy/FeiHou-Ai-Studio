@@ -11,8 +11,16 @@ const H3_RATIOS=['16:9','9:16','1:1','4:3','3:4','3:2','2:3','21:9'];
 const API_RES=['','480p','720p','1080p'];
 // H3-tela 本地模型目录：制作包节点直接调用现有 durable generation 通道，不经过 ComfyUI。
 let packTelaConfig=null, packTelaConfigPromise=null, packTelaConfigRetryTimer=null, packTelaConfigRetries=0;
+function hasPackTelaLatentUpscaler(d=packTelaConfig){
+    return Array.isArray(d?.latent_upscalers)&&d.latent_upscalers.some(x=>x&&x.file);
+}
+function schedulePackTelaConfigRetry(){
+    if(packTelaConfigRetryTimer||packTelaConfigRetries>=8)return;
+    packTelaConfigRetries++;
+    packTelaConfigRetryTimer=setTimeout(()=>{packTelaConfigRetryTimer=null;loadPackTelaConfig(true);},2000);
+}
 function loadPackTelaConfig(force=false){
-    if(packTelaConfig&&!force)return Promise.resolve(packTelaConfig);
+    if(packTelaConfig&&!force&&hasPackTelaLatentUpscaler())return Promise.resolve(packTelaConfig);
     if(packTelaConfigPromise)return packTelaConfigPromise;
     packTelaConfigPromise=fetch('/api/tela/canvas/config',{cache:'no-store'}).then(r=>{
         if(!r.ok)throw new Error('H3-tela Studio 未连接');
@@ -20,26 +28,34 @@ function loadPackTelaConfig(force=false){
     }).then(d=>{
         if(!d||d.ok===false)throw new Error(d?.detail||d?.error||'H3-tela Studio 未连接');
         packTelaConfig=d;
-        packTelaConfigRetries=0;
-        if(packTelaConfigRetryTimer){clearTimeout(packTelaConfigRetryTimer);packTelaConfigRetryTimer=null;}
+        if(hasPackTelaLatentUpscaler()){
+            packTelaConfigRetries=0;
+            if(packTelaConfigRetryTimer){clearTimeout(packTelaConfigRetryTimer);packTelaConfigRetryTimer=null;}
+        }else{
+            // HTTP 接口可能已连接，但模型列表仍为空；这也必须重试，不能把空列表当成成功缓存。
+            schedulePackTelaConfigRetry();
+        }
         window.dispatchEvent(new Event('feihou-pack-models-updated'));
         return d;
     }).catch(()=>{
         packTelaConfig=null;
         // Studio 可能在画布页面打开后才启动；首次失败不能永久缓存成“没有模型”。
-        if(packTelaConfigRetries<5&&!packTelaConfigRetryTimer){
-            packTelaConfigRetries++;
-            packTelaConfigRetryTimer=setTimeout(()=>{
-                packTelaConfigRetryTimer=null;
-                loadPackTelaConfig(true);
-            },2000);
-        }
+        schedulePackTelaConfigRetry();
         return null;
     }).finally(()=>{packTelaConfigPromise=null;});
     return packTelaConfigPromise;
 }
-window.addEventListener('focus',()=>{if(!packTelaConfig)loadPackTelaConfig(true);});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!packTelaConfig)loadPackTelaConfig(true);});
+window.addEventListener('focus',()=>{if(!hasPackTelaLatentUpscaler())loadPackTelaConfig(true);});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!hasPackTelaLatentUpscaler())loadPackTelaConfig(true);});
+document.addEventListener('click',e=>{
+    const btn=e.target?.closest?.('[data-pk-refresh-latent]');
+    if(!btn)return;
+    e.preventDefault();e.stopPropagation();
+    btn.disabled=true;btn.textContent='正在重新检测…';
+    loadPackTelaConfig(true).finally(()=>{
+        if(btn.isConnected){btn.disabled=false;btn.textContent=hasPackTelaLatentUpscaler()?'已检测到，刷新节点':'重新检测模型目录';}
+    });
+});
 const telaItems=kind=>(packTelaConfig?.checkpoints||[]).filter(x=>{if(!x||!x.path||x.bad)return false;const v=String(x.name||'')+' '+String(x.path||'');return kind==='image'?/(image_pruned|h3[-_]image)/i.test(v):/(ref2va_pruned_int8|ref2va|fl2va_pruned_int8|fl2va)/i.test(v);}).map(x=>{const v=String(x.name||'')+' '+String(x.path||'');const family=kind==='image'?'H3 Image（图片生成）':(/(ref2va_pruned_int8|ref2va)/i.test(v)?'Ref2VA（全能参考）':'FL2VA（首尾帧）');return {key:'tela::'+x.path,provider:'tela',name:x.path,label:'H3-tela · '+family+' · '+(x.name||x.path.split(/[\\/]/).pop()),rank:0};});
 const isTelaKey=k=>String(k||'').startsWith('tela::');
 const telaPath=k=>isTelaKey(k)?String(k).slice(6):'';
@@ -77,7 +93,7 @@ function telaVideoPackControls(scope,v={},row=false){
         <label class="pk-check" title="使用 Studio 的 Latent Upscaler，把 Pika Flex 的 6 步 K6 sigma 按 5+1 分段续采。"><input type="checkbox" ${bool}="telaLupEnabled" ${split?'checked':''} ${splitUnavailable&&!split?'disabled':''}>Pika 6 步二采（5+1）</label>
         ${split?`<label>Latent 放大模型${selectHtml(`${a}="telaLupModel"`,lupOpts,selectedLup,follow)}</label>
         <label>放大倍数${selectHtml(`${a}="telaLupScale"`,TELA_LUP_SCALE_OPTS,String(v.telaLupScale??1.5),follow)}</label>
-        ${win?'<span class="pk-note">长视频窗口化与分段二采不能同时使用；请关闭窗口化或缩短到单窗口。</span>':''}`:!pika?'<span class="pk-note">选择 Pika Flex LoRA 后可启用 5+1 分段二采。</span>':lupOpts.length<2?'<span class="pk-note">Studio 模型目录未检测到 H3 Latent 放大模型。</span>':''}
+        ${win?'<span class="pk-note">长视频窗口化与分段二采不能同时使用；请关闭窗口化或缩短到单窗口。</span>':''}`:!pika?'<span class="pk-note">选择 Pika Flex LoRA 后可启用 5+1 分段二采。</span>':lupOpts.length<2?'<span class="pk-note">Studio 接口尚未返回可用的 H3 Latent 放大模型。<button type="button" class="pk-inline-action" data-pk-refresh-latent>重新检测模型目录</button></span>':''}
         <label class="pk-check" title="超过窗口帧数时启用分窗生成；这不是镜头间接续。"><input type="checkbox" ${bool}="telaWindowEnabled" ${win?'checked':''} ${split&&!win?'disabled':''}>长视频窗口化</label>
         <label>窗口帧数${selectHtml(`${a}="telaWindowFrames"`,TELA_WINDOW_FRAMES,String(v.telaWindowFrames??141),follow)}</label>
         <label>重叠帧数${selectHtml(`${a}="telaWindowOverlap"`,TELA_WINDOW_OVERLAP,String(v.telaWindowOverlap??39),follow)}</label>`;
