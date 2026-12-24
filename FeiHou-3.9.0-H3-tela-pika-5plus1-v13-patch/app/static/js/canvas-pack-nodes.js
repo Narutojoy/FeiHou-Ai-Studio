@@ -884,7 +884,7 @@ function applyAssetVoicePrompt(prompt,visual,audio){
  let out=String(prompt||'');
  out=out.split('\n').filter(line=>!/^Voice identity binding \(asset audio\):/i.test(line)&&!/^<Audio\s*\d+>.*(?:asset-bound voice|fully_copy - reuse the complete source)/i.test(line)).join('\n');
  const subjectLines=bindings.map(b=>b.voiceMode==='fully_copy'
-  ? `<Audio ${b.audioIndex}> is the original recording bound to ${b.speaker}; reuse the supplied audio signal in full, including its original spoken content.`
+  ? `<Audio ${b.audioIndex}> is the original recording bound to ${b.speaker}; reuse the supplied audio signal in full, including its original spoken content, and synchronize the visible speech to this exact recording. Do not generate, replace, paraphrase, or add dialogue.`
   : `Voice identity binding (asset audio): ${b.speaker} (${b.speakerId}) uses <Audio ${b.audioIndex}> as its voice-timbre reference; generate new dialogue and do not copy the recording's words.`);
  const retentionLines=bindings.map(b=>b.voiceMode==='fully_copy'
   ? `<Audio ${b.audioIndex}> (throughout [Shot 1]): fully_copy - reuse the complete source recording as the target video's audio, preserving its original content and timing.`
