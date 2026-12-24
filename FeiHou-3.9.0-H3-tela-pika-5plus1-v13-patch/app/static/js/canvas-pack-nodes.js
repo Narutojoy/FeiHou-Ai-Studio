@@ -327,7 +327,8 @@ function assetImages(shotsNode){
         for(const r of an.rows||[]){
             const c=childOf(r);
             const img=r.kind==='locked'?c?.images?.[0]:chosenMedia(r);
-            if(!map.has(r.id))map.set(r.id,img?.url?{img,row:r,node:an}:{row:r,node:an,missing:true});
+            const voiceAudio=r.voiceAudio?.url?{...r.voiceAudio,kind:'audio'}:null;
+            if(!map.has(r.id))map.set(r.id,img?.url?{img,row:r,node:an,voiceAudio}:{row:r,node:an,voiceAudio,missing:true});
         }
     }
     return map;
@@ -546,19 +547,23 @@ function assetRunSettings(node,row){
     if(!m)throw new Error('请先选择生图模型（API 设置里需要至少一个生图模型）');
     return withQuality(htmlAssetSettings({id:row.id,ratio:e.ratio,resolution:e.resolution},{provider:m.provider,name:m.name},e.ratio,e.resolution),e.quality);
 }
+function assetVoiceHtml(row){
+    const audio=row.voiceAudio?.url?row.voiceAudio:null;
+    return '<div class="pk-use pk-voice-ref">♪ 角色音色：'+(audio?esc(audio.name||'已绑定参考音频'):'未绑定')+' <button type="button" class="pk-mini" data-pk="voice-upload" title="'+(audio?'更换角色参考音频':'绑定角色参考音频')+'">'+(audio?'更换音频':'＋ 绑定音频')+'</button>'+(audio?'<button type="button" class="pk-mini" data-pk="voice-clear" title="解除角色音色绑定">移除</button>':'')+'</div>';
+}
 function assetRowHtml(node,row){
     const del=`<button type="button" class="pk-x" data-pk="del-row" title="删除这一条">×</button>`;
     const idInput=`<input class="pk-idin" data-pk-field="id" value="${esc(row.id)}" title="资产编号，例如 P3" spellcheck="false">`;
     const name=`<input class="pk-name" data-pk-field="name" value="${esc(row.name)}" placeholder="资产名称" spellcheck="false">`;
     if(row.kind==='locked'){
-        return `<div class="pk-row is-locked" data-row="${esc(row.id)}"><div class="pk-left"><div class="pk-head">${idInput}${name}${del}</div>${row.use?`<div class="pk-use">${esc(row.use)}</div>`:''}<div class="pk-note">用户提供的参考图，已锁定，不需要生成。</div><div class="pk-acts pk-left-acts">${pkAction('replace-image','替换图片','upload')}</div></div><div class="pk-right">${boxHtml(row)}<div class="pk-file ok">✓ 用户参考图</div></div></div>`;
+        return `<div class="pk-row is-locked" data-row="${esc(row.id)}"><div class="pk-left"><div class="pk-head">${idInput}${name}${del}</div>${row.use?`<div class="pk-use">${esc(row.use)}</div>`:''}${assetVoiceHtml(row)}<div class="pk-note">用户提供的参考图，已锁定，不需要生成。</div><div class="pk-acts pk-left-acts">${pkAction('replace-image','替换图片','upload')}</div></div><div class="pk-right">${boxHtml(row)}<div class="pk-file ok">✓ 用户参考图</div></div></div>`;
     }
     const o=row.override||{};
     const dirty=row.fromPack&&packLinked(node)&&(row.prompt||'')!==(row.savedPrompt||'');
     const refs=`<input class="pk-refs" data-pk-field="refs" value="${esc((row.referenceIds||[]).join(', '))}" placeholder="引用的资产，如 P1, P2" title="生成时作为参考图的资产编号，按顺序；提示词里用 @P1 这样的写法指代" spellcheck="false">`;
     const b=busy(row);
     return `<div class="pk-row" data-row="${esc(row.id)}">
-      <div class="pk-left"><div class="pk-head">${pickBox(node,row)}${idInput}${name}${refs}${del}</div>${row.use?`<div class="pk-use">${esc(row.use)}</div>`:''}
+      <div class="pk-left"><div class="pk-head">${pickBox(node,row)}${idInput}${name}${refs}${del}</div>${row.use?`<div class="pk-use">${esc(row.use)}</div>`:''}${assetVoiceHtml(row)}
         <textarea class="pk-prompt" data-pk-field="prompt" spellcheck="false" placeholder="写这张资产图的中文提示词；引用别的资产用 @P1">${esc(row.prompt)}</textarea>
         <div class="pk-dirty" ${dirty?'':'hidden'}>已修改，还没保存到 HTML</div></div>
       <div class="pk-right">${boxHtml(row)}
@@ -655,15 +660,18 @@ function shotEffective(node,row){
 }
 function shotRefs(node,row){
     const assets=assetImages(node);
-    const out=[],problems=[];
+    const out=[],voiceRefs=[],problems=[];
     for(const ref of row.refs||[]){
         if(ref.type==='asset'){
             const a=assets.get(ref.id);
             if(!a){problems.push(`没有连接包含 ${ref.id} 的资产节点`);continue;}
             if(a.missing){problems.push(`资产 ${ref.id} 还没有定稿图`);continue;}
-            out.push({...a.img,name:ref.id,kind:'image',nodeId:a.row.childId});
+            out.push({...a.img,name:ref.id,assetId:ref.id,kind:'image',nodeId:a.row.childId});
+            if(a.voiceAudio?.url)voiceRefs.push({...a.voiceAudio,name:a.voiceAudio.name||`${a.row.name||ref.id} 角色音色`,kind:'audio',voiceAssetId:ref.id,voiceAssetName:a.row.name||ref.id});
         }else if(ref.url)out.push({url:ref.url,name:ref.name||'',kind:ref.kind||mediaKindForItem(ref)});
     }
+    // 角色音频统一排在手动参考素材之后，保证 <Audio N> 编号稳定。
+    out.push(...voiceRefs);
     return {refs:out,problems};
 }
 function refChip(node,ref,i,assets){
@@ -859,6 +867,35 @@ function shotChild(node,row,engine){
     row.childId=c.id;
     return c;
 }
+/* 仅把资产节点绑定的角色音色写入 H3 六段提示词；不读取或修改故事板。 */
+function applyAssetVoicePrompt(prompt,visual,audio){
+    const images=visual.filter(r=>mediaKindForItem(r)==='image');
+    const bindings=[],seen=new Set();
+    for(const ref of audio){
+        const id=String(ref.voiceAssetId||'');
+        if(!id||seen.has(id))continue;
+        seen.add(id);
+        const imageIndex=images.findIndex(x=>String(x.assetId||x.name||'')===id)+1;
+        if(!imageIndex)continue;
+        const audioIndex=audio.indexOf(ref)+1;
+        const subjectMatch=String(prompt).match(new RegExp(`<Subject\\s*(\\d+)>[^\\n]*<Picture\\s*${imageIndex}>`,'i'));
+        const speaker=subjectMatch?`<Subject ${subjectMatch[1]}>`:`the character shown in <Picture ${imageIndex}>`;
+        const speakerId=`S${bindings.length+1}`;
+        bindings.push({imageIndex,audioIndex,speaker,speakerId});
+    }
+    if(!bindings.length)return prompt;
+    let out=String(prompt||'');
+    out=out.split('\n').filter(line=>!/^Voice identity binding \\(asset audio\\):/i.test(line)&&!/^<Audio\\s*\\d+>.*asset-bound voice timbre/i.test(line)).join('\n');
+    const subjectLines=bindings.map(b=>`Voice identity binding (asset audio): ${b.speaker} (${b.speakerId}) uses <Audio ${b.audioIndex}> as its voice-timbre reference; reference only, do not copy the recording's words.`);
+    const retentionLines=bindings.map(b=>`<Audio ${b.audioIndex}> (throughout [Shot 1]): asset-bound voice timbre reference for ${b.speaker} (${b.speakerId}); use reference, not fully_copy.`);
+    const insertBefore=(text,section,lines)=>{
+        const re=new RegExp(`(\\n\\s*${section}\\s*[:：])`,'i');
+        return re.test(text)?text.replace(re,`\\n${lines.join('\\n')}\\n$1`):text+`\\n${lines.join('\\n')}`;
+    };
+    out=insertBefore(out,'summary',subjectLines);
+    out=insertBefore(out,'detailed_description',retentionLines);
+    return out;
+}
 async function shotExecute(node,row){
     const eff=shotEffective(node,row);
     if(!eff.engine)throw new Error('请先选择视频模型');
@@ -878,6 +915,8 @@ async function shotExecute(node,row){
     const seconds=Math.max(0.5,Math.min(30,Number(row.seconds)||5));
     const visual=refs.filter(r=>['image','video'].includes(mediaKindForItem(r)));
     const audio=refs.filter(r=>mediaKindForItem(r)==='audio');
+    if(audio.length>3)throw new Error(`本镜头有 ${audio.length} 段参考音频，H3 最多支持 3 段；请减少本镜头绑定的角色音色或手动音频参考`);
+    prompt=applyAssetVoicePrompt(prompt,visual,audio);
     row.error='';row.pinned=false;row.queued=false;
     if(isH3Engine(eff.engine)){
         if(audio.length&&!visual.length)throw new Error('参考音频需要至少一张参考图或视频；或去掉音频走文生视频');
@@ -2053,6 +2092,8 @@ function bind(el,node){
             case 'up':if(row)moveRow(node,row,-1);break;
             case 'down':if(row)moveRow(node,row,1);break;
             case 'replace-image':if(row)uploadAssetImage(node,row);break;
+            case 'voice-upload':if(row)(async()=>{const files=await pickFiles('audio/*');if(!files.length)return;try{const [u]=await uploadFiles(files);if(!u?.url)throw new Error('音色参考音频上传失败');pushUndo();row.voiceAudio={...u,name:files[0].name||u.name||'角色音色参考',kind:'audio'};render();scheduleSave();toast(`已绑定 ${row.name||row.id} 的角色音色`);}catch(err){toast(err.message||String(err));}})();break;
+            case 'voice-clear':if(row){pushUndo();delete row.voiceAudio;render();scheduleSave();toast('已解除角色音色绑定');}break;
             case 'replace-video':if(row)uploadShotVideo(node,row);break;
             case 'del-cand':if(row)removeCandidate(node,row,btn.dataset.url);break;
             case 'skip':if(row){
