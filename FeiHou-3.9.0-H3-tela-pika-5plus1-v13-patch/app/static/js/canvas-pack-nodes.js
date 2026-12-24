@@ -1109,8 +1109,9 @@ function storyboardCellReferences(cells,refs){
         const raw=[r.assetName,r.assetUse].filter(Boolean).join(' ');
         const parts=raw.split(/[（(【\[、，,；;：:|/]+/).map(x=>x.replace(/[）)】\]]+$/,'').trim()).filter(Boolean);
         const name=String(r.assetName||'').replace(/[（(【\[].*$/,'').trim();
-        const values=[name,...parts].filter(x=>x.length>=2);
-        return [...new Set(values)].map(x=>({index:i+1,value:x}));
+        const values=[name,...parts];
+        values.push(...values.map(x=>x.replace(/^义体/,'').replace(/(?:内部|外部|垂直|水平|正面|背面|半身|全身|持刀|变形刃臂|立绘|设定)$/,'').trim()));
+        return [...new Set(values)].filter(x=>x.length>=2).map(x=>({index:i+1,value:x}));
     });
     return cells.map(cell=>{
         const text=String(cell||'').trim();
