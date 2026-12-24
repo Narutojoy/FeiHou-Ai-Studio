@@ -930,9 +930,9 @@ function applyAssetVoicePrompt(prompt,visual,audio){
    ? 'Asset-bound audio instruction: <Audio '+b.audioIndex+'> is the original soundtrack; visible mouth movements follow this exact recording; do not generate replacement dialogue.'
    : 'Asset-bound audio instruction: '+b.speaker+' ('+b.speakerId+') uses the voice timbre of <Audio '+b.audioIndex+'> for newly generated dialogue; do not reuse the source recording.');
   const instruction=shotInstructions.join(' ');
-  if(/\\[Shot\\s*\\d+\\]/i.test(detail)){
-   detail=detail.replace(/(\\[Shot\\s*\\d+\\][^\\n]*)/gi,'$1\\n'+instruction);
-  }else detail+='\\n'+instruction;
+  if(/\[Shot\s*\d+\]/i.test(detail)){
+   detail=detail.replace(/(\[Shot\s*\d+\][^\n]*)/gi,'$1\n'+instruction);
+  }else detail+='\n'+instruction;
   out=out.slice(0,detailAt)+detail+out.slice(detailEnd);
  }
  return out.replace(/\n{3,}/g,'\n\n').trim();
