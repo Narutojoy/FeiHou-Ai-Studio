@@ -1116,53 +1116,45 @@ function storyboardCellReferences(cells,refs){
         return {index:i+1,canonical,prop,character,aliases:[...new Set(aliases)].filter(x=>x.length>=2)};
     });
     const out=[];
-    let activeCharacters=[];
-    let activeProps=[];
+    let activeCharacters=[],activeProps=[];
     for(const cell of cells){
         let body=String(cell||'').trim();
-        const explicit=[...body.matchAll(/@图片(\d+)/g)].map(m=>Number(m[1])).filter(n=>n>=1&&n<=list.length);
+        const explicit=[...new Set([...body.matchAll(/@图片(\d+)/g)].map(m=>Number(m[1])).filter(n=>n>=1&&n<=list.length))];
         body=body.replace(/^(?:@图片\d+\s*)+/,'');
         const matched=[];
         for(const asset of assets){
-            const alias=asset.aliases.sort((x,y)=>y.length-x.length).find(x=>body.includes(x));
+            const alias=asset.aliases.slice().sort((x,y)=>y.length-x.length).find(x=>body.includes(x));
             if(alias)matched.push({asset,alias});
         }
         const hasPlural=/(?:两只|两人|两名|多人|众人|他们|她们|一群)/.test(body);
         const actionLike=/(爬起|背驮|驮着|抖落|转头|竖耳|蓄势|蹬地|蹦|跑|奔跑|跨出|抽出|抽刀|挥|斜劈|贴住|带开|勾起|变形|前倾|失衡|掠过|坠落|消失|探头|站稳|走出|拦住|伸手|抬起|落地|跳起)/.test(body);
-        let inferredCharacters=[];
-        if(!matched.some(x=>x.asset.character)&&!hasPlural&&actionLike)inferredCharacters=activeCharacters;
-        const explicitAssets=assets.filter(x=>explicit.includes(x.index));
-        for(const x of explicitAssets){
-            if(x.character&&!matched.some(m=>m.asset.index===x.index))matched.push({asset:x,alias:''});
-        }
-        for(const x of inferredCharacters){
-            if(!matched.some(m=>m.asset.index===x.index))matched.push({asset:x,alias:''});
-        }
-        // 道具在连续动作中保持可见/携带状态时，沿用上一格已建立的道具关联。
+        const inferredCharacters=!matched.some(x=>x.asset.character)&&!hasPlural&&actionLike?activeCharacters:[];
         const carriedProps=[];
-        if(!hasPlural&&actionLike&&matched.some(x=>x.asset.character)){
-            for(const x of activeProps)if(!matched.some(m=>m.asset.index===x.index)){matched.push({asset:x,alias:''});carriedProps.push(x);}
+        if(!hasPlural&&actionLike&&(matched.some(x=>x.asset.character)||inferredCharacters.length)){
+            for(const x of activeProps)if(!matched.some(m=>m.asset.index===x.index))carriedProps.push(x);
         }
-        const chosen=[...new Map(matched.map(x=>[x.asset.index,x])).values()].sort((x,y)=>x.asset.index-y.asset.index);
-        // 把引用放在对应主体名称之前，并用资产完整名称消除简称歧义。
+        const chosen=[...new Map([...matched,...inferredCharacters.map(asset=>({asset,alias:''})),...carriedProps.map(asset=>({asset,alias:''}))].map(x=>[x.asset.index,x])).values()].sort((x,y)=>x.asset.index-y.asset.index);
+        const placed=new Set();
         for(const item of chosen.filter(x=>x.alias).sort((x,y)=>body.indexOf(y.alias)-body.indexOf(x.alias))){
             const pos=body.indexOf(item.alias);
-            if(pos>=0&&!body.slice(Math.max(0,pos-16),pos).includes('@图片'+item.asset.index)){
+            if(pos>=0){
                 const before=body.slice(0,pos),after=body.slice(pos+item.alias.length);
-                body=before+(before&&!/\s$/.test(before)?' ':'')+'@图片'+item.asset.index+' '+(item.asset.canonical||item.alias)+after;
+                const tag='@图片'+item.asset.index;
+                if(!before.slice(-24).includes(tag)){
+                    body=before+(before&&!/\s$/.test(before)?' ':'')+tag+' '+(item.asset.canonical||item.alias)+after;
+                }
+                placed.add(item.asset.index);
             }
         }
         const prefix=[];
-        for(const item of chosen.filter(x=>!x.alias&&!carriedProps.some(p=>p.index===x.asset.index))){
-            const tag='@图片'+item.asset.index;
-            if(!body.includes(tag))prefix.push(tag+(item.asset.canonical?' '+item.asset.canonical:''));
+        for(const n of explicit)if(!placed.has(n))prefix.push('@图片'+n);
+        for(const item of chosen)if(!item.alias&&!carriedProps.some(x=>x.index===item.asset.index)){
+            if(!placed.has(item.asset.index)&&!explicit.includes(item.asset.index)){
+                prefix.push('@图片'+item.asset.index+(item.asset.canonical?' '+item.asset.canonical:''));
+                placed.add(item.asset.index);
+            }
         }
-        // 明确引用但格内没有写出名称时，也把名称放在对应引用后面。
-        for(const x of explicitAssets){
-            const tag='@图片'+x.index;
-            if(!body.includes(tag))prefix.push(tag+(x.canonical?' '+x.canonical:''));
-        }
-        if(prefix.length)body=prefix.join(' ')+body;
+        if(prefix.length)body=prefix.join(' ')+' '+body;
         if(carriedProps.length){
             body+='，背驮 '+carriedProps.map(x=>'@图片'+x.index+' '+x.canonical).join('、')+' 保持一致';
         }
