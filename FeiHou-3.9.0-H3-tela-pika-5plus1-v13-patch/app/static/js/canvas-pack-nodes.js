@@ -871,34 +871,51 @@ function shotChild(node,row,engine){
 /* 仅把资产节点绑定的角色音频模式写入 H3 六段提示词；不读取或修改故事板。 */
 function applyAssetVoicePrompt(prompt,visual,audio){
  const images=visual.filter(r=>mediaKindForItem(r)==='image'),bindings=[],seen=new Set();
+ const usedSpeakerIds=new Set([...String(prompt).matchAll(/\(S(\d+)\)/g)].map(m=>Number(m[1])));
+ let nextSpeaker=1;
  for(const ref of audio){
   const id=String(ref.voiceAssetId||'');if(!id||seen.has(id))continue;seen.add(id);
   const imageIndex=images.findIndex(x=>String(x.assetId||x.name||'')===id)+1;if(!imageIndex)continue;
   const audioIndex=audio.indexOf(ref)+1;
-  const subjectMatch=String(prompt).match(new RegExp(`<Subject\\s*(\\d+)>[^\\n]*<Picture ${imageIndex}>`,'i'));
-  const speaker=subjectMatch?`<Subject ${subjectMatch[1]}>`:`the character shown in <Picture ${imageIndex}>`;
-  const speakerId=`S${bindings.length+1}`;
+  const subjectMatch=String(prompt).match(new RegExp('<Subject\\s*(\\d+)>[^\\n]*<Picture '+imageIndex+'>','i'));
+  const speaker=subjectMatch?'<Subject '+subjectMatch[1]+'>':'the character shown in <Picture '+imageIndex+'>';
+  let speakerId='';
+  if(ref.voiceMode!=='fully_copy'){
+   const sidMatch=subjectMatch?String(prompt).match(new RegExp('<Subject\\s*'+subjectMatch[1]+'\\s*>\\s*\\(S(\\d+)\\)','i')):null;
+   if(sidMatch)speakerId='S'+sidMatch[1];
+   else{while(usedSpeakerIds.has(nextSpeaker))nextSpeaker++;speakerId='S'+nextSpeaker;usedSpeakerIds.add(nextSpeaker++);}
+  }
   bindings.push({imageIndex,audioIndex,speaker,speakerId,voiceMode:ref.voiceMode==='fully_copy'?'fully_copy':'reference'});
  }
  if(!bindings.length)return prompt;
  let out=String(prompt||'');
- out=out.split('\n').filter(line=>!/^Voice identity binding \(asset audio\):/i.test(line)&&!/^<Audio\s*\d+>.*(?:asset-bound voice|fully_copy - reuse the complete source)/i.test(line)).join('\n');
+ out=out.split('\n').filter(line=>!/^Voice identity binding \(asset audio\):/i.test(line)&&!/^<Audio\s*\d+>.*(?:voice-timbre reference|original recording bound|asset-bound voice|fully_copy - reuse the complete source|reference - use as the voice-timbre)/i.test(line)).join('\n');
+ const shotIds=[...new Set([...out.matchAll(/\[Shot\s*(\d+)\]/gi)].map(m=>Number(m[1])))].sort((a,b)=>a-b);
+ const shotScope=shotIds.length?shotIds.map(n=>'[Shot '+n+']').join(', '):'[Shot 1]';
  const subjectLines=bindings.map(b=>b.voiceMode==='fully_copy'
-  ? `<Audio ${b.audioIndex}> is the original recording bound to ${b.speaker}; reuse the supplied audio signal in full, including its original spoken content, and synchronize the visible speech to this exact recording. Do not generate, replace, paraphrase, or add dialogue.`
-  : `Voice identity binding (asset audio): ${b.speaker} (${b.speakerId}) uses <Audio ${b.audioIndex}> as its voice-timbre reference; generate new dialogue and do not copy the recording's words.`);
+  ? '<Audio '+b.audioIndex+'> is the original recording bound to '+b.speaker+'; its complete audio signal and spoken content are reused as the target video\'s soundtrack.'
+  : '<Audio '+b.audioIndex+'> is the voice-timbre reference for '+b.speaker+' ('+b.speakerId+'); generate new dialogue without copying the source recording.');
  const retentionLines=bindings.map(b=>b.voiceMode==='fully_copy'
-  ? `<Audio ${b.audioIndex}> (throughout [Shot 1]): fully_copy - reuse the complete source recording as the target video's audio, preserving its original content and timing.`
-  : `<Audio ${b.audioIndex}> (throughout [Shot 1]): reference - use as the voice-timbre reference for ${b.speaker} (${b.speakerId}); generate new dialogue without copying the source recording.`);
+  ? '<Audio '+b.audioIndex+'> (throughout '+shotScope+'): fully_copy - reuse this complete source recording 1:1 as the target video\'s final audio track.'
+  : '<Audio '+b.audioIndex+'> (throughout '+shotScope+'): reference - use only as the voice-timbre reference for '+b.speaker+' ('+b.speakerId+'); do not copy the original signal or dialogue.');
  const insertBefore=(text,section,lines)=>{
-  const re=new RegExp(`(\\n\\s*${section}\\s*[:：])`,'i');
-  return re.test(text)?text.replace(re,`\n${lines.join('\n')}\n$1`):text+`\n${lines.join('\n')}`;
+  const re=new RegExp('(\\n\\s*'+section+'\\s*[:：])','i');
+  return re.test(text)?text.replace(re,'\n'+lines.join('\n')+'\n$1'):text+'\n'+lines.join('\n');
  };
- out=insertBefore(out,'summary',subjectLines);out=insertBefore(out,'detailed_description',retentionLines);
- if(bindings.some(b=>b.voiceMode==='fully_copy')){
-  out=out.replace(/(summary\s*[:：]\s*\n?)(\s*)\[([^\]]*)\]/i,(m,head,space,tags)=>{
-   const parts=tags.split(/\s*\+\s*/).map(x=>x.trim());if(!parts.includes('audio reuse'))parts.push('audio reuse');
-   return head+space+'['+parts.join(' + ')+']';
-  });
+ out=insertBefore(out,'summary',subjectLines);
+ out=insertBefore(out,'detailed_description',retentionLines);
+ const requiredTaskTypes=[];
+ if(bindings.some(b=>b.voiceMode==='fully_copy'))requiredTaskTypes.push('audio reuse');
+ if(bindings.some(b=>b.voiceMode==='reference'))requiredTaskTypes.push('audio reference');
+ if(requiredTaskTypes.length){
+  const summaryRe=/(summary\s*[:：]\s*\n?)(\s*)\[([^\]]*)\]/i;
+  if(summaryRe.test(out)){
+   out=out.replace(summaryRe,(m,head,space,tags)=>{
+    const parts=tags.split(/\s*\+\s*/).map(x=>x.trim()).filter(Boolean);
+    for(const type of requiredTaskTypes)if(!parts.includes(type))parts.push(type);
+    return head+space+'['+parts.join(' + ')+']';
+   });
+  }
  }
  const detailAt=out.search(/\n\s*detailed_description\s*[:：]/i);
  if(detailAt>=0){
@@ -907,7 +924,7 @@ function applyAssetVoicePrompt(prompt,visual,audio){
   for(const b of bindings){
    if(b.voiceMode==='fully_copy')continue;
    const m=String(b.speaker).match(/<Subject\s*(\d+)>/i);if(!m)continue;
-   detail=detail.replace(new RegExp(`(<Subject\\s*${m[1]}>)(?!\\s*\\(${b.speakerId}\\))`,'g'),`$1 (${b.speakerId})`);
+   detail=detail.replace(new RegExp('(<Subject\\s*'+m[1]+'>)(?!\\s*\\('+b.speakerId+'\\))','g'),'$1 ('+b.speakerId+')');
   }
   out=out.slice(0,detailAt)+detail+out.slice(detailEnd);
  }
@@ -935,6 +952,9 @@ async function shotExecute(node,row){
     const visual=generationRefs.filter(r=>['image','video'].includes(mediaKindForItem(r)));
     const audio=generationRefs.filter(r=>mediaKindForItem(r)==='audio');
     if(voiceRefsEnabled&&audio.length>3)throw new Error(`本镜头有 ${audio.length} 段参考音频，H3 最多支持 3 段；请减少本镜头绑定的角色音色或手动音频参考`);
+    const fullyCopyCount=audio.filter(r=>r.voiceAssetId&&r.voiceMode==='fully_copy').length;
+    if(fullyCopyCount>1)throw new Error('同一镜头只能有一段「固定音频（完整复用原录音）」；H3 的 fully_copy 会占用成片完整音轨，不能同时固定多段完整音轨');
+    if(fullyCopyCount===1&&audio.length>1)throw new Error('本镜头已选择「固定音频（完整复用原录音）」，它会作为成片完整音轨；请移除本镜头其他音频参考，避免音轨用途冲突');
     if(voiceRefsEnabled)prompt=applyAssetVoicePrompt(prompt,visual,audio);
     row.error='';row.pinned=false;row.queued=false;
     if(isH3Engine(eff.engine)){
