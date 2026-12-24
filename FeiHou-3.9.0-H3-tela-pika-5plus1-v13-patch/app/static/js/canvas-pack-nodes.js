@@ -889,7 +889,7 @@ function applyAssetVoicePrompt(prompt,visual,audio){
  }
  if(!bindings.length)return prompt;
  let out=String(prompt||'');
- out=out.split('\n').filter(line=>!/^Asset-bound audio instruction:/i.test(line)&&!/^Voice identity binding \(asset audio\):/i.test(line)&&!/^<Audio\s*\d+>.*(?:voice-timbre reference|original recording bound|asset-bound voice|fully_copy - reuse the complete source|reference - use as the voice-timbre)/i.test(line)).join('\n');
+ out=out.split('\n').filter(line=>!/^Asset-bound audio instruction:/i.test(line)&&!/^Voice identity binding \(asset audio\):/i.test(line)&&!/^<Audio\s*\d+>.*(?:voice-timbre reference|original recording bound|asset-bound voice|fully_copy - reuse the complete source|fully_copy - reuse this complete source|reference - use as the voice-timbre)/i.test(line)).join('\n');
  const shotIds=[...new Set([...out.matchAll(/\[Shot\s*(\d+)\]/gi)].map(m=>Number(m[1])))].sort((a,b)=>a-b);
  const shotScope=shotIds.length?shotIds.map(n=>'[Shot '+n+']').join(', '):'[Shot 1]';
  const subjectLines=bindings.map(b=>b.voiceMode==='fully_copy'
