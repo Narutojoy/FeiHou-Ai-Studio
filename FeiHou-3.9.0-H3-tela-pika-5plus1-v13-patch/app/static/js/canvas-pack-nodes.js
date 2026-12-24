@@ -1272,7 +1272,7 @@ function boardRowHtml(node,row){
         <textarea class="pk-prompt" data-pk-field="prompt" spellcheck="false" aria-label="完整分镜提示词" placeholder="写这个镜头的完整分镜提示词，可直接修改">${esc(row.prompt||row.nl||row.action||'')}</textarea>
         <div class="pk-dirty" ${row.fromPack&&packLinked(node)&&(row.prompt||'')!==(row.savedPrompt||'')?'':'hidden'}>已修改；重新载入会恢复制作包里的故事板提示词</div>
         <div class="pk-note">宫格图提示词由节点按上面的分镜内容自动拼写，${key?`本镜 ${layoutLabel(key)}（${boardLayoutOf(key,node.cellRatio).rows} 行 ${boardLayoutOf(key,node.cellRatio).cols} 列）`:'请先选宫格版式'}。</div>
-        <details class="pk-board-preview"><summary>查看最终拼接提示词与逐格拆解</summary><div class="pk-board-preview-content" data-board-preview-content>${boardPreview}</div></details>
+        <details class="pk-board-preview"><summary style="cursor:pointer;user-select:none">查看最终拼接提示词与逐格拆解</summary><div class="pk-board-preview-content" data-board-preview-content>${boardPreview}</div></details>
         ${row.refWarning?`<div class="pk-file err">${esc(row.refWarning)}</div>`:''}</div>
       <div class="pk-right">${boxHtml(row)}
         <div class="pk-set pk-board-set">
@@ -1954,7 +1954,7 @@ function bind(el,node){
     // Only controls keep the mouse; every empty area of the node (title bar, gaps, row backgrounds) drags the node as usual.
     root.addEventListener('mousedown',e=>{
         const t=e.target;
-        if(t.closest('textarea,select,button,input,video,img,label,a,.pk-cand,[data-pk-view]')){e.stopPropagation();return;}
+        if(t.closest('textarea,select,button,input,video,img,label,a,.pk-cand,[data-pk-view],.pk-board-preview')){e.stopPropagation();return;}
         // A press on a list's own scrollbar scrolls it instead of dragging the node.
         if(t.classList?.contains('pk-list')){const r=t.getBoundingClientRect(),k=r.width/(t.offsetWidth||1);if(e.clientX>r.left+t.clientWidth*k)e.stopPropagation();}
     });
@@ -1996,6 +1996,8 @@ function bind(el,node){
     }
     root.addEventListener('click',e=>{
         const t=e.target;
+        // 故事板提示词折叠区是节点内部的交互控件，点击展开/收起或选中文本不能启动画布节点拖动。
+        if(t.closest('.pk-board-preview'))return e.stopPropagation();
         if(t.closest('textarea,select,input'))return e.stopPropagation();
         const view=t.closest('[data-pk-view]');
         if(view){e.stopPropagation();preview(view.dataset.pkView,view.dataset.kind);return;}
