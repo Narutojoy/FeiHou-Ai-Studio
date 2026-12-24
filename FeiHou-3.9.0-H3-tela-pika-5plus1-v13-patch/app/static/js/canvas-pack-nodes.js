@@ -1105,33 +1105,69 @@ function boardAssetMap(node){return assetImages(node);}   // 上游资产节点�
 function storyboardCellReferences(cells,refs){
     const list=Array.isArray(refs)?refs:[];
     if(!list.length)return cells;
-    const aliases=list.map((r,i)=>{
-        const raw=[r.assetName,r.assetUse].filter(Boolean).join(' ');
-        const parts=raw.split(/[（(【\[、，,；;：:|/]+/).map(x=>x.replace(/[）)】\]]+$/,'').trim()).filter(Boolean);
-        const name=String(r.assetName||'').replace(/[（(【\[].*$/,'').trim();
-        const values=[name,...parts];
-        values.push(...values.map(x=>x.replace(/^义体/,'').replace(/(?:内部|外部|垂直|水平|正面|背面|半身|全身|持刀|变形刃臂|立绘|设定)$/,'').trim()));
-        return [...new Set(values)].filter(x=>x.length>=2).map(x=>({index:i+1,value:x}));
+    const assets=list.map((r,i)=>{
+        const full=String(r.assetName||'').trim();
+        const canonical=full.replace(/[（(【\[].*$/,'').replace(/^(?:角色|人物|主体|道具)[：: ]*/,'').trim();
+        const use=String(r.assetUse||'');
+        const prop=/(道具|物品|武器|工具|装备)/.test(use+' '+full)||/(松果|刀|剑|枪|弓|栏杆|绞盘|轿厢)/.test(canonical);
+        const character=/(角色|人物|主角|动物|生物)/.test(use+' '+full)||(!prop&&/(刺刺|松松|阿蘅|杀手|人物|角色)/.test(canonical));
+        const aliases=[canonical];
+        if(canonical.length>2)aliases.push(canonical.replace(/^(?:大|小|黑|白|红|蓝|旧|新)/,''));
+        return {index:i+1,canonical,prop,character,aliases:[...new Set(aliases)].filter(x=>x.length>=2)};
     });
-    return cells.map(cell=>{
-        const text=String(cell||'').trim();
-        const explicit=[...text.matchAll(/@图片(\d+)/g)].map(m=>Number(m[1]));
-        let ids=explicit;
-        if(!ids.length){
-            for(const group of aliases)for(const a of group)if(text.includes(a.value))ids.push(a.index);
-            // 单参考图既是唯一角色/场景依据，逐格重复绑定，避免只在全局说明中出现一次。
-            if(!ids.length&&list.length===1)ids=[1];
+    const out=[];
+    let activeCharacters=[];
+    let activeProps=[];
+    for(const cell of cells){
+        let body=String(cell||'').trim();
+        const explicit=[...body.matchAll(/@图片(\d+)/g)].map(m=>Number(m[1])).filter(n=>n>=1&&n<=list.length);
+        body=body.replace(/^(?:@图片\d+\s*)+/,'');
+        const matched=[];
+        for(const asset of assets){
+            const alias=asset.aliases.sort((x,y)=>y.length-x.length).find(x=>body.includes(x));
+            if(alias)matched.push({asset,alias});
         }
-        const unique=[...new Set(ids)].filter(n=>n>=1&&n<=list.length).sort((a,b)=>a-b);
-        let body=text.replace(/^(?:@图片\d+\s*)+/,'');
-        // 单一角色参考图时，同时补齐角色名称，避免后续格只剩无主语动作。
-        if(list.length===1){
-            const label=String(list[0].assetName||'').replace(/[（(【\[].*$/,'').replace(/^(?:角色|人物|主体)[：: ]*/,'').trim();
-            const sceneLike=/(场景|环境|电梯井|轿厢|平台|建筑|背景|道具|武器|刀|栏杆|车辆|房间|地点)/.test(label+' '+String(list[0].assetUse||''));
-            if(label.length>=2&&!sceneLike&&!body.includes(label))body=label+body;
+        const hasPlural=/(?:两只|两人|两名|多人|众人|他们|她们|一群)/.test(body);
+        const actionLike=/(爬起|背驮|驮着|抖落|转头|竖耳|蓄势|蹬地|蹦|跑|奔跑|跨出|抽出|抽刀|挥|斜劈|贴住|带开|勾起|变形|前倾|失衡|掠过|坠落|消失|探头|站稳|走出|拦住|伸手|抬起|落地|跳起)/.test(body);
+        let inferredCharacters=[];
+        if(!matched.some(x=>x.asset.character)&&!hasPlural&&actionLike)inferredCharacters=activeCharacters;
+        const explicitAssets=assets.filter(x=>explicit.includes(x.index));
+        for(const x of explicitAssets){
+            if(x.character&&!matched.some(m=>m.asset.index===x.index))matched.push({asset:x,alias:''});
         }
-        return unique.length?'@图片'+unique.join(' @图片')+' '+body:body;
-    });
+        for(const x of inferredCharacters){
+            if(!matched.some(m=>m.asset.index===x.index))matched.push({asset:x,alias:''});
+        }
+        // 道具在连续动作中保持可见/携带状态时，沿用上一格已建立的道具关联。
+        if(!hasPlural&&actionLike&&matched.some(x=>x.asset.character)){
+            for(const x of activeProps)if(!matched.some(m=>m.asset.index===x.index))matched.push({asset:x,alias:''});
+        }
+        const chosen=[...new Map(matched.map(x=>[x.asset.index,x])).values()].sort((x,y)=>x.asset.index-y.asset.index);
+        // 把引用放在对应主体名称之前，而不是把所有引用集中堆在格子开头。
+        for(const item of chosen.filter(x=>x.alias).sort((x,y)=>body.indexOf(y.alias)-body.indexOf(x.alias))){
+            const pos=body.indexOf(item.alias);
+            if(pos>=0&&!body.slice(Math.max(0,pos-16),pos).includes('@图片'+item.asset.index)){
+                body=body.slice(0,pos)+'@图片'+item.asset.index+' '+body.slice(pos);
+            }
+        }
+        const prefix=[];
+        for(const item of chosen.filter(x=>!x.alias)){
+            const tag='@图片'+item.asset.index;
+            if(!body.includes(tag))prefix.push(tag+(item.asset.canonical?' '+item.asset.canonical:''));
+        }
+        // 明确引用但格内没有写出名称时，也把名称放在对应引用后面。
+        for(const x of explicitAssets){
+            const tag='@图片'+x.index;
+            if(!body.includes(tag))prefix.push(tag+(x.canonical?' '+x.canonical:''));
+        }
+        if(prefix.length)body=prefix.join(' ')+' '+body;
+        out.push(body);
+        const currentChars=chosen.filter(x=>x.asset.character);
+        const currentProps=chosen.filter(x=>x.asset.prop);
+        if(currentChars.length)activeCharacters=currentChars.map(x=>x.asset);
+        if(currentProps.length)activeProps=currentProps.map(x=>x.asset);
+    }
+    return out;
 }
 function boardRefs(node,row){
     const assets=boardAssetMap(node),refs=[],missing=[];
