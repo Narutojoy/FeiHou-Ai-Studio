@@ -1182,7 +1182,9 @@ function composeBoardPrompt(node,row,refs,style){
     const beatsSrc=splitSubshots(row.prompt);
     // 只有用户明确提供 [Shot N] 子镜结构时才按子镜解析；普通自然语言统一走动作阶段拆解。
     const hasExplicitShots=/\[Shot\s*\d+\]/i.test(String(row.prompt||''));
-    const beats=hasExplicitShots&&beatsSrc.length?beatsSrc:splitStoryboardMoments(row.prompt,row.action,row);
+    // 用户编辑过故事板正文后，以编辑框里的完整文本为准；避免旧的 action 摘要覆盖新提示词。
+    const promptEdited=String(row.prompt||'').trim()!==String(row.nl||'').trim();
+    const beats=hasExplicitShots&&beatsSrc.length?beatsSrc:splitStoryboardMoments(row.prompt,promptEdited?'':row.action,row);
     if(!beats.length)throw new Error('没有提取到可用的可见动作阶段；请补充分镜正文或动作描述。');
     const cells=fitBeats(beats,n);
     const referencedCells=storyboardCellReferences(cells,refs);
