@@ -1999,7 +1999,8 @@ function bind(el,node){
     root.addEventListener('click',e=>{
         const t=e.target;
         // 故事板提示词折叠区是节点内部的交互控件，点击展开/收起或选中文本不能启动画布节点拖动。
-        if(t.closest('.pk-board-preview'))return e.stopPropagation();
+        // 预览区普通点击（如展开/收起、选中文本）不启动画布拖动；但允许复制按钮继续进入下方 data-pk 动作分发。
+        if(t.closest('.pk-board-preview')&&!t.closest('.pk-board-preview [data-pk]'))return e.stopPropagation();
         if(t.closest('textarea,select,input'))return e.stopPropagation();
         const view=t.closest('[data-pk-view]');
         if(view){e.stopPropagation();preview(view.dataset.pkView,view.dataset.kind);return;}
