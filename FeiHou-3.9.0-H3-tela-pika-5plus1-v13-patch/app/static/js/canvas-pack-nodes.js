@@ -77,11 +77,21 @@ window.addEventListener('focus',()=>{if(!hasPackTelaLatentUpscaler())loadPackTel
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!hasPackTelaLatentUpscaler())loadPackTelaConfig(true);});
 // 诊断折叠区属于节点内部交互控件：阻止画布把按下/松开识别为拖动节点，保留 details 原生展开行为。
 const isPackLatentDiagnosticTarget=e=>Boolean(e.target?.closest?.('.pk-lup-diagnostic'));
-for(const type of ['pointerdown','pointerup','mousedown','mouseup','click']){
+for(const type of ['pointerdown','pointerup','mousedown','mouseup']){
     document.addEventListener(type,e=>{
         if(isPackLatentDiagnosticTarget(e))e.stopPropagation();
     },true);
 }
+// 在捕获阶段自行切换 details.open，避免桌面画布的节点点击/拖动逻辑吞掉 summary 的原生切换。
+document.addEventListener('click',e=>{
+    const summary=e.target?.closest?.('.pk-lup-diagnostic > summary');
+    if(!summary)return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const details=summary.parentElement;
+    if(details?.matches('details.pk-lup-diagnostic'))details.open=!details.open;
+},true);
 document.addEventListener('click',e=>{
     const btn=e.target?.closest?.('[data-pk-refresh-latent]');
     if(!btn)return;
