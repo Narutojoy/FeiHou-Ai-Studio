@@ -891,7 +891,7 @@ function applyAssetVoicePrompt(prompt,visual,audio){
   : `<Audio ${b.audioIndex}> (throughout [Shot 1]): reference - use as the voice-timbre reference for ${b.speaker} (${b.speakerId}); generate new dialogue without copying the source recording.`);
  const insertBefore=(text,section,lines)=>{
   const re=new RegExp(`(\\n\\s*${section}\\s*[:：])`,'i');
-  return re.test(text)?text.replace(re,`\\n${lines.join('\\n')}\\n$1`):text+`\\n${lines.join('\\n')}`;
+  return re.test(text)?text.replace(re,`\n${lines.join('\n')}\n$1`):text+`\n${lines.join('\n')}`;
  };
  out=insertBefore(out,'summary',subjectLines);out=insertBefore(out,'detailed_description',retentionLines);
  if(bindings.some(b=>b.voiceMode==='fully_copy')){
