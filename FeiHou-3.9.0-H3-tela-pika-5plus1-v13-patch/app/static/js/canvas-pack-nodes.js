@@ -75,6 +75,13 @@ function loadPackTelaConfig(force=false){
 }
 window.addEventListener('focus',()=>{if(!hasPackTelaLatentUpscaler())loadPackTelaConfig(true);});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!hasPackTelaLatentUpscaler())loadPackTelaConfig(true);});
+// 诊断折叠区属于节点内部交互控件：阻止画布把按下/松开识别为拖动节点，保留 details 原生展开行为。
+const isPackLatentDiagnosticTarget=e=>Boolean(e.target?.closest?.('.pk-lup-diagnostic'));
+for(const type of ['pointerdown','pointerup','mousedown','mouseup','click']){
+    document.addEventListener(type,e=>{
+        if(isPackLatentDiagnosticTarget(e))e.stopPropagation();
+    },true);
+}
 document.addEventListener('click',e=>{
     const btn=e.target?.closest?.('[data-pk-refresh-latent]');
     if(!btn)return;
@@ -3056,6 +3063,8 @@ const css=`
 .pk-note{color:var(--muted);font-size:12px;margin-top:6px}
 .pk-lup-diagnostic{margin-top:7px;color:var(--text);font-size:11px;max-width:100%;white-space:normal}
 .pk-lup-diagnostic summary{cursor:pointer;color:var(--strong);user-select:none}
+.pk-lup-diagnostic,.pk-lup-diagnostic *{cursor:auto!important}
+.pk-lup-diagnostic summary{cursor:pointer!important}
 .pk-lup-diagnostic-body{margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--soft);line-height:1.55;overflow-wrap:anywhere}
 .pk-lup-files{margin-top:5px}
 .pk-lup-files small{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
