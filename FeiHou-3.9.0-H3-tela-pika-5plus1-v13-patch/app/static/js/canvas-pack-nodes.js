@@ -1102,6 +1102,29 @@ function cellLabel(i,rows,cols){
     return '第 '+(r+1)+' 行第 '+(c+1)+' 列';
 }
 function boardAssetMap(node){return assetImages(node);}   // 上游资产节点的定稿图（与分镜节点同一套）
+function storyboardCellReferences(cells,refs){
+    const list=Array.isArray(refs)?refs:[];
+    if(!list.length)return cells;
+    const aliases=list.map((r,i)=>{
+        const raw=[r.assetName,r.assetUse].filter(Boolean).join(' ');
+        const parts=raw.split(/[（(【\[、，,；;：:|/]+/).map(x=>x.replace(/[）)】\]]+$/,'').trim()).filter(Boolean);
+        const name=String(r.assetName||'').replace(/[（(【\[].*$/,'').trim();
+        const values=[name,...parts].filter(x=>x.length>=2);
+        return [...new Set(values)].map(x=>({index:i+1,value:x}));
+    });
+    return cells.map(cell=>{
+        const text=String(cell||'').trim();
+        const explicit=[...text.matchAll(/@图片(\d+)/g)].map(m=>Number(m[1]));
+        let ids=explicit;
+        if(!ids.length){
+            for(const group of aliases)for(const a of group)if(text.includes(a.value))ids.push(a.index);
+            // 单参考图既是唯一角色/场景依据，逐格重复绑定，避免只在全局说明中出现一次。
+            if(!ids.length&&list.length===1)ids=[1];
+        }
+        const unique=[...new Set(ids)].filter(n=>n>=1&&n<=list.length).sort((a,b)=>a-b);
+        return unique.length?'@图片'+unique.join(' @图片')+' '+text.replace(/^(?:@图片\d+\s*)+/,''):text;
+    });
+}
 function boardRefs(node,row){
     const assets=boardAssetMap(node),refs=[],missing=[];
     for(const id of row.referenceIds||[]){
@@ -1121,10 +1144,11 @@ function composeBoardPrompt(node,row,refs,style){
     const beats=hasExplicitShots&&beatsSrc.length?beatsSrc:splitStoryboardMoments(row.prompt,row.action,row);
     if(!beats.length)throw new Error('没有提取到可用的可见动作阶段；请补充分镜正文或动作描述。');
     const cells=fitBeats(beats,n);
+    const referencedCells=storyboardCellReferences(cells,refs);
     const styleText=style==='color'
         ?'彩色电影分镜：写实电影感的厚涂质感，接近电影前期的概念关键帧；光源方向明确、明暗对比清晰，色彩只用来交代氛围、时间和主体关系，不要卡通化。'+(node.colorRules?'本片色彩规则：'+shortText(node.colorRules,220)+'。':'')
         :'单色纯线稿分镜：纯二维黑色墨线勾勒，白色背景，只保留轮廓线、结构线、透视线和少量动作线；线条干净明确，必要时用线宽变化区分前后关系。禁止任何彩色、灰色、灰阶、渐变、阴影、明暗排线、黑色填充块、材质纹理、体积渲染、光效、烟雾质感、照片感、厚涂和上色；不要用灰色或黑色块面表现明暗和体积。雨、浪花、烟尘、火焰、能量光只用少量黑色线条或留白符号示意；重点画清楚构图、景别、透视和动作，细节点到为止。';
-    const refText=refs.length?'人物、主体、道具和场景的外观以参考图为准（按传入顺序）：'+refs.map((r,i)=>'参考图'+(i+1)+'＝'+r.name+(r.assetName?'「'+shortText(r.assetName,24)+'」':'')).join('；')+'。':'';
+    const refText=refs.length?'人物、主体、道具和场景的外观以参考图为准（按传入顺序）：'+refs.map((r,i)=>'参考图'+(i+1)+'＝'+r.name+(r.assetName?'「'+shortText(r.assetName,24)+'」':'')).join('；')+'。逐格内容中的 @图片N 表示该格直接使用对应参考图；参考图只用于保持人物、道具或场景外观，不继承参考图原始景别、姿态和构图。':'';
     const info=[row.scene&&'场景：'+shortText(row.scene,160),row.camera&&'机位与景别：'+shortText(row.camera,160),row.continuity&&'起止状态：'+shortText(row.continuity,120)].filter(Boolean).join('；');
     const title='「'+row.id+(row.title?' '+row.title:'')+'」';
     const head=n===1
@@ -1139,8 +1163,8 @@ function composeBoardPrompt(node,row,refs,style){
     const fixed=parts.join('\n').length+40;
     const per=Math.max(50,Math.floor((BOARD_PROMPT_LIMIT-fixed)/n)-14);
     parts.push(n===1?'【画面内容】'+shortText(cells.join('；'),per)
-        :'【逐格内容】\n'+cells.map((c,i)=>'格 '+(i+1)+'（'+cellLabel(i,rows,cols)+'）：'+shortText(c,per)).join('\n'));
-    return {prompt:parts.join('\n').slice(0,BOARD_PROMPT_LIMIT),sheet,rows,cols,n};
+        :'【逐格内容】\n'+referencedCells.map((c,i)=>'格 '+(i+1)+'（'+cellLabel(i,rows,cols)+'）：'+shortText(c,per)).join('\n'));
+    return {prompt:parts.join('\n').slice(0,BOARD_PROMPT_LIMIT),sheet,rows,cols,n,cells:referencedCells};
 }
 
 function boardEffective(node,row){
@@ -1186,10 +1210,7 @@ function boardPreviewContent(node,row){
     try{
         const e=boardEffective(node,row),{refs,missing}=boardRefs(node,row);
         const built=composeBoardPrompt(node,row,refs,e.style);
-        const hasExplicit=/\[Shot\s*\d+\]/i.test(String(row.prompt||''));
-        const source=hasExplicit?splitSubshots(row.prompt):[];
-        const beats=hasExplicit&&source.length?source:splitStoryboardMoments(row.prompt,row.action,row);
-        const cells=fitBeats(beats,built.n);
+        const cells=built.cells||[];
         const missingHtml=missing.length?'<div class="pk-file err">以下参考资产尚未定稿，本次生成不会带入：'+esc(missing.join('、'))+'</div>':'';
         const beatHtml='<div class="pk-note">逐格拆解 · '+cells.length+' / '+built.n+' 格</div><ol class="pk-board-beats">'+cells.map((x,i)=>'<li><b>格 '+(i+1)+'：</b>'+esc(x)+'</li>').join('')+'</ol>';
         return missingHtml+beatHtml+'<div class="pk-note">最终发送给生图模型的完整提示词</div><pre class="pk-board-prompt-text">'+esc(built.prompt)+'</pre><div class="pk-acts"><button type="button" data-pk="copy-board-prompt">复制完整提示词</button></div>';
