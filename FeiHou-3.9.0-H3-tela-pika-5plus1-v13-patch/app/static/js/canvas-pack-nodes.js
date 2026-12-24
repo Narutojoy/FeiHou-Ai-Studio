@@ -1122,10 +1122,10 @@ function storyboardCellReferences(cells,refs){
             if(!ids.length&&list.length===1)ids=[1];
         }
         const unique=[...new Set(ids)].filter(n=>n>=1&&n<=list.length).sort((a,b)=>a-b);
-        let body=text.replace(/^(?:@图片\\d+\\s*)+/,'');
+        let body=text.replace(/^(?:@图片\d+\s*)+/,'');
         // 单一角色参考图时，同时补齐角色名称，避免后续格只剩无主语动作。
         if(list.length===1){
-            const label=String(list[0].assetName||'').replace(/[（(【\\[].*$/,'').replace(/^(?:角色|人物|主体)[：: ]*/,'').trim();
+            const label=String(list[0].assetName||'').replace(/[（(【\[].*$/,'').replace(/^(?:角色|人物|主体)[：: ]*/,'').trim();
             const sceneLike=/(场景|环境|电梯井|轿厢|平台|建筑|背景|道具|武器|刀|栏杆|车辆|房间|地点)/.test(label+' '+String(list[0].assetUse||''));
             if(label.length>=2&&!sceneLike&&!body.includes(label))body=label+body;
         }
