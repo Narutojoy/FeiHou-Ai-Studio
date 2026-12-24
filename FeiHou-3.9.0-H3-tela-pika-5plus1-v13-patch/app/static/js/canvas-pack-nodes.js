@@ -12,7 +12,7 @@ const API_RES=['','480p','720p','1080p'];
 // H3-tela 本地模型目录：制作包节点直接调用现有 durable generation 通道，不经过 ComfyUI。
 let packTelaConfig=null, packTelaConfigPromise=null;
 function loadPackTelaConfig(){if(packTelaConfig)return Promise.resolve(packTelaConfig);if(packTelaConfigPromise)return packTelaConfigPromise;packTelaConfigPromise=fetch('/api/tela/canvas/config',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('H3-tela Studio 未连接');return r.json();}).then(d=>{if(d.ok===false)throw new Error(d.detail||d.error||'H3-tela Studio 未连接');packTelaConfig=d;window.dispatchEvent(new Event('feihou-pack-models-updated'));return d;}).catch(()=>null).finally(()=>{packTelaConfigPromise=null;});return packTelaConfigPromise;}
-const telaItems=kind=>(packTelaConfig?.checkpoints||[]).filter(x=>{if(!x||!x.path||x.bad)return false;const v=String(x.name||'')+' '+String(x.path||'');return kind==='image'?/(image_pruned|h3[-_]image)/i.test(v):/(ref2va_pruned_int8|ref2va|fl2va_pruned_int8|fl2va)/i.test(v);}).map(x=>{const v=String(x.name||'')+' '+String(x.path||'');const family=/(ref2va_pruned_int8|ref2va)/i.test(v)?'Ref2VA（全能参考）':'FL2VA（首尾帧）';return {key:'tela::'+x.path,provider:'tela',name:x.path,label:'H3-tela · '+family+' · '+(x.name||x.path.split(/[\\/]/).pop()),rank:0};});
+const telaItems=kind=>(packTelaConfig?.checkpoints||[]).filter(x=>{if(!x||!x.path||x.bad)return false;const v=String(x.name||'')+' '+String(x.path||'');return kind==='image'?/(image_pruned|h3[-_]image)/i.test(v):/(ref2va_pruned_int8|ref2va|fl2va_pruned_int8|fl2va)/i.test(v);}).map(x=>{const v=String(x.name||'')+' '+String(x.path||'');const family=kind==='image'?'H3 Image（图片生成）':(/(ref2va_pruned_int8|ref2va)/i.test(v)?'Ref2VA（全能参考）':'FL2VA（首尾帧）');return {key:'tela::'+x.path,provider:'tela',name:x.path,label:'H3-tela · '+family+' · '+(x.name||x.path.split(/[\\/]/).pop()),rank:0};});
 const isTelaKey=k=>String(k||'').startsWith('tela::');
 const telaPath=k=>isTelaKey(k)?String(k).slice(6):'';
 const TELA_MP_OPTS=[{key:'2',label:'2 MP'},{key:'4',label:'4 MP'},{key:'8',label:'8 MP'},{key:'16',label:'16 MP'}];
@@ -969,23 +969,9 @@ function cleanBeat(t){
     return String(t||'')
         .replace(/^\s*\[Shot\s*\d+\]\s*/i,'')
         .replace(/\bAt\s+\d{1,2}:\d{2}(?:\.\d{1,3})?\s*[,，]?\s*/gi,'')
-        .replace(/<Subject\s*1>/gi,'the young woman').replace(/<Subject\s*2>/gi,'the ruined tower interior').replace(/<Subject\s*3>/gi,'the black-iron dao').replace(/<\/?(?:Subject|Picture|Video|Audio)\s*\d+>/gi,'')
-        .replace(/@(?:图片|视频|音频)\d+/g,'')
+        // 保留 @图片N / @视频N 等引用标记，它们承载主体身份映射。
         .replace(/[→⇒]\s*(?:硬切|接续|切到|转场)[^\n]*$/,'')
         .replace(/\s+/g,' ').trim();
-}
-// 将一个 [Shot N] 内部的连续动作拆成宫格关键瞬间；Shot 是视频镜头，宫格是镜头内的时间采样。
-function splitShotMoments(text){
-    let body=String(text||'').replace(/^\s*\[Shot\s*\d+\]\s*/i,'');
-    // 旁白/对白/声音描述不作为静态宫格画面，避免污染画面提示词。
-    body=body.replace(/\s*A female narrator\s*\([^)]*\)[\s\S]*?(?=\s*The camera|\s*Her hand|$)/gi,' ')
-             .replace(/\s*\b(?:A male narrator|A narrator|The narrator)\s*\([^)]*\)[\s\S]*?(?=\s*The camera|\s*The shot|$)/gi,' ')
-             .replace(/<d>\s*\[[^\]]+\]\s*[\s\S]*?<\/d>/gi,' ');
-    body=body.replace(/\s+/g,' ').trim();
-    if(!body)return [];
-    // 以完整句子作为动作单元，避免按逗号切成碎片；短促动作句（如 She inhales）也保留。
-    const sentences=body.split(/(?<=[。！？.!?])\s*/).map(x=>x.trim()).filter(x=>x.length>=6);
-    return sentences.map(cleanBeat).filter(Boolean);
 }
 function splitSubshots(text){
     text=String(text||'');
@@ -993,19 +979,118 @@ function splitSubshots(text){
     const m=text.match(/detailed_description\s*[:：]([\s\S]*?)(?=\n\s*[a-z_]+\s*[:：]|$)/i);
     const body=m?m[1]:text;
     const blocks=body.split(/(?=\[Shot\s*\d+\])/i).map(b=>b.trim()).filter(b=>/^\[Shot\s*\d+\]/i.test(b));
-    // 每个 Shot 内部继续拆关键瞬间，不把一个完整 Shot 当成一个宫格。
-    return blocks.flatMap(splitShotMoments);
+    return blocks.map(cleanBeat).filter(Boolean);
+}
+function splitStoryboardMoments(text,action,context={}){
+    // 动作字段负责时间顺序；自然语言正文负责参考主体与视觉细节。H3 六段式 prompt_zh 不参与。
+    const nl=String(text||'').trim();
+    let body=String(action||'').trim()||nl;
+    if(!body)return [];
+    // 纯镜头运动、灯光说明、声音说明不作为动作格；结束构图从 camera 字段单独提取。
+    body=body.replace(/^竖幅?\s*\d+[:：]\d+\s*[^。！？]*[。！？]?\s*/,'');
+    body=body.replace(/(?:声音|音效|声场|音乐|配乐)(?:是|为|包括|：|:)[^。！？；;]*[。！？；;]?/g,' ');
+    body=body.replace(/(?:光源|照明|灯光)(?:是|为|从|由|位于)[^。！？；;]*[。！？；;]?/g,' ');
+    body=body.replace(/(?:镜头|摄影机)(?:做|向|从|以|在|跟随)[^，,。！？；;]*[，,]?/g,' ');
+    const camera=String(context.camera||'');
+    let ending='';
+    const endMatch=camera.match(/(?:结束时|结束在|结束于|最终停在|最终画面为|最后停在)[^。！？；;]*/);
+    if(endMatch)ending=endMatch[0].replace(/^(?:结束时|结束在|结束于|最终停在|最终画面为|最后停在)/,'').trim();
+    if(!ending){
+        const m=nl.match(/(?:结束时|结束在|结束于|最终停在|最后停在)[^。！？；;]*/);
+        if(m)ending=m[0].replace(/^(?:结束时|结束在|结束于|最终停在|最后停在)/,'').trim();
+    }
+    const clauses=body.split(/[，,；;。！？\n]+/).map(x=>x.trim()).filter(Boolean);
+    const out=[];
+    let subject='';
+    const updateSubject=part=>{
+        const m=part.match(/(?:@图片\d+\s*里的\s*)?([^，,。；;：:]+?)(?=(?:从|正|正在|向|把|将|沿|的右|的左|右前臂|左前臂|手臂|身体|站|走|跨|抽|挥|不格挡|用|同时|随后|接着|然后)|$)/);
+        const known=part.match(/阿蘅|义体杀手甲|杀手甲|甲|乙/);
+        if(known)subject=known[0];
+        else if(m&&/阿蘅|杀手/.test(m[1]))subject=m[1].trim();
+    };
+    for(let part of clauses){
+        part=part.replace(/^[，,。；;：:]+|[，,。；;：:]+$/g,'').trim();
+        if(part.length<3)continue;
+        if(/声音|音效|声场|回声|声响|升调|摩擦声|出鞘的声音|撞击声|压过/.test(part))continue;
+        if(/^(?:竖幅|真人写实电影画面|画幅|光源|灯光|照明|镜头运动|镜头做|侧机位|正面机位|俯拍|仰拍|低机位|高机位|背景是|场景是|画面为|机位为)/.test(part))continue;
+        if(/^(?:镜头|摄影机)/.test(part))continue;
+        // 楼层数字是明确的连续运动信息，按出现顺序拆成前后两段，而不是一格塞进一串数字。
+        const floors=part.match(/^(.*?(?:楼层数字|数字)[^：:]*)(?:[:：]\s*)(\d+(?:[、,，]\s*\d+){3,})$/);
+        if(floors){
+            const nums=floors[2].split(/[、,，]/).map(x=>x.trim()).filter(Boolean);
+            const mid=Math.ceil(nums.length/2);
+            out.push(floors[1]+'：'+nums.slice(0,mid).join('、')+'先后掠过');
+            out.push('随后楼层数字 '+nums.slice(mid).join('、')+'继续从画面旁掠过');
+            continue;
+        }
+        // 省略主语按最近一个明确人物补齐，保证每格都是完整可读的画面句。
+        if(subject&&/^(?:他的|她的|其|用|把|顺着|同时|随后|接着|然后|再|并|让|使|整个人|身体|消失)/.test(part)){
+            if(/^他的/.test(part)||/^她的/.test(part)||/^其/.test(part))part=subject+part.slice(2);
+            else if(/^整个人/.test(part)||/^身体/.test(part)||/^消失/.test(part))part=subject+part;
+            else part=subject+part;
+        }
+        updateSubject(part);
+        // NL 正文若明确写了“逐节展开”，即使 action 摘要省略“逐节”，仍按原始动作的渐进过程拆两格。
+        if(/逐节展开/.test(nl)&&/展开(?:成|为)/.test(part)&&!/(?:逐节|逐段|依次|分段)展开/.test(part))part=part.replace(/展开(?=成|为)/,'逐节展开');
+        // “逐节/逐段展开”包含一个明确的中间展开态与完全展开态，可拆成两个连续关键帧。
+        const unfold=part.match(/^(.*?)(沿[^，,]+)?(逐节|逐段|依次|分段)展开(?:成|为)(.+)$/);
+        if(unfold){
+            const who=unfold[1].trim(),along=String(unfold[2]||'').trim(),result=unfold[4].trim();
+            out.push((who?who:'')+(along?along:'')+'开始逐节展开，复合刃处于展开过程中的中间状态');
+            out.push((who?who:'')+(along?along:'')+'完全展开成'+result);
+            continue;
+        }
+        // 连续动作中的“用……”是上一动作的具体执行方式，合并成一个完整瞬间。
+        if(out.length&&/^用/.test(part)){out[out.length-1]+='，'+part;continue;}
+        if(out.length&&/^(?:拦住去路|挡住去路|拦住)/.test(part)&&/(?:走出来|走出|出现)/.test(out[out.length-1])){out[out.length-1]+='，'+part;continue;}
+        out.push(part);
+    }
+    // 同一主体连续的姿态补充并入前一格，避免把“站着”与“手掌摊开”拆成两个近似画面。
+    for(let i=0;i<out.length-1;i++){
+        if(/(?:站在|站立|停在)/.test(out[i])&&/^(?:手掌|右手|左手|双手|手臂|身体)/.test(out[i+1])){
+            out.splice(i,2,out[i]+'，'+out[i+1]);i--;
+        }
+        if(/^先(?:吸气|呼气|深呼吸)/.test(out[i])&&/(?:血管|扩张|起伏)/.test(out[i+1])){
+            out.splice(i,2,out[i]+'，'+out[i+1]);i--;
+        }
+    }
+    // 从自然语言正文中提取 @图片N 与主体名称的对应关系，把引用补到 action 生成的格子里。
+    const refMap=[];
+    const refRe=/@图片(\d+)\s*(?:里的|里)?\s*(?:那把|那口)?\s*([^，,。；;：:]+?)(?=(?:从|正|正在|把|将|沿|侧身|站在|站|不格挡|用|右手|左手|挥|抬|跨|抽|外侧|横看|的刀背|的肩颈|$))/g;
+    let rm;while((rm=refRe.exec(nl))!==null){const alias=rm[2].replace(/^(?:那把|那口|那个|那名)/,'').trim();if(alias.length>=2)refMap.push({id:rm[1],alias});}
+    for(let i=0;i<out.length;i++){
+        const beat=out[i],ids=[];
+        for(const x of refMap){
+            const short=x.alias.replace(/^义体/,'').replace(/^铁锈/,'');
+            if(beat.includes(x.alias)||beat.includes(short))ids.push(x.id);
+            else if(/杀手甲|义体/.test(x.alias)&&/(?:刃臂|右前臂|复合刃|导能缝|刃的边缘)/.test(beat))ids.push(x.id);
+            else if(/轿厢/.test(x.alias)&&/(?:轿厢|平台|电梯井)/.test(beat))ids.push(x.id);
+            else if(/黑铁刀/.test(x.alias)&&/(?:刀背|黑铁刀|抽刀|刀身)/.test(beat))ids.push(x.id);
+        }
+        const unique=[...new Set(ids)];
+        if(unique.length&&!/@图片\d+/.test(beat))out[i]=unique.map(id=>'@图片'+id).join(' ')+' '+beat;
+    }
+    // 刃缘点亮与青光反射属于同一个视觉效果阶段。
+    for(let i=0;i<out.length-1;i++){
+        if(/(?:刃的边缘|刃缘).*(?:亮起|点亮)/.test(out[i])&&/^(?:青光|蓝光|光芒).*(?:反射|映在)/.test(out[i+1])){
+            out.splice(i,2,out[i]+'，'+out[i+1]);break;
+        }
+    }
+    if(ending&&!out.some(x=>x.includes(ending)))out.push('镜头最终构图：'+ending);
+    return out;
 }
 function fitBeats(beats,n){
     beats=beats.filter(Boolean);
-    if(!beats.length)throw new Error('没有提取到可用的画面关键瞬间，请检查分镜详细描述');
+    if(!beats.length)beats=['（沿用本镜动作描述）'];
     if(beats.length===n)return beats;
     if(beats.length>n){
-        // 超出格数时按时间顺序分段合并，完整保留动作链，不跳过首尾。
-        const out=[];for(let i=0;i<n;i++){const a=Math.floor(i*beats.length/n),b=Math.floor((i+1)*beats.length/n);out.push(beats.slice(a,b).join('；'));}return out;
+        // 超出：首末帧保留，中间均匀抽样；被跳过的相邻子镜合并进前一格，动作不丢。
+        if(n===1)return [beats.join('；')];
+        const idx=Array.from({length:n},(_,i)=>Math.round(i*(beats.length-1)/(n-1)));
+        return idx.map((start,i)=>{const end=i<n-1?idx[i+1]:beats.length;return beats.slice(start,Math.max(start+1,end)).join('；');});
     }
-    // 不足时绝不复制/伪造过渡格，避免多个宫格生成近似画面。
-    throw new Error(`当前分镜只能提取出 ${beats.length} 个不同关键瞬间，少于所选 ${n} 宫格。请在该 Shot 的动作描述中补充时间上不同的动作阶段，或减少宫格数。`);
+    // 不足时不伪造过渡格、不重复画面，明确提示补充动作阶段或减少宫格数。
+    throw new Error('本镜只提取到 '+beats.length+' 个独立画面阶段，少于 '+n+' 宫格。请补充动作阶段，或减少本镜宫格数。');
 }
 function shortText(t,max){t=String(t||'').replace(/\s+/g,' ').trim();return t.length>max?t.slice(0,max-1)+'…':t;}
 function cellLabel(i,rows,cols){
@@ -1014,9 +1099,73 @@ function cellLabel(i,rows,cols){
     if(rows===2&&cols===1)return r?'下':'上';
     if(rows===2&&cols===2)return ['左上','右上','左下','右下'][i];
     if(rows===3&&cols===3)return ['左上','上中','右上','左中','正中','右中','左下','下中','右下'][i];
-    return `第 ${r+1} 行第 ${c+1} 列`;
+    return '第 '+(r+1)+' 行第 '+(c+1)+' 列';
 }
 function boardAssetMap(node){return assetImages(node);}   // 上游资产节点的定稿图（与分镜节点同一套）
+function storyboardCellReferences(cells,refs){
+    const list=Array.isArray(refs)?refs:[];
+    if(!list.length)return cells;
+    const assets=list.map((r,i)=>{
+        const full=String(r.assetName||'').trim();
+        const canonical=full.replace(/[（(【\[].*$/,'').replace(/^(?:角色|人物|主体|道具)[：: ]*/,'').trim();
+        const use=String(r.assetUse||'');
+        const prop=/(道具|物品|武器|工具|装备)/.test(use+' '+full)||/(松果|刀|剑|枪|弓|栏杆|绞盘|轿厢)/.test(canonical);
+        const character=/(角色|人物|主角|动物|生物)/.test(use+' '+full)||(!prop&&/(刺刺|松松|阿蘅|杀手|人物|角色)/.test(canonical));
+        const aliases=[canonical];
+        if(canonical.length>2)aliases.push(canonical.replace(/^(?:大|小|黑|白|红|蓝|旧|新)/,''));
+        return {index:i+1,canonical,prop,character,aliases:[...new Set(aliases)].filter(x=>x.length>=2)};
+    });
+    const out=[];
+    let activeCharacters=[],activeProps=[];
+    for(const cell of cells){
+        let body=String(cell||'').trim();
+        const explicit=[...new Set([...body.matchAll(/@图片(\d+)/g)].map(m=>Number(m[1])).filter(n=>n>=1&&n<=list.length))];
+        body=body.replace(/^(?:@图片\d+\s*)+/,'');
+        const matched=[];
+        for(const asset of assets){
+            const alias=asset.aliases.slice().sort((x,y)=>y.length-x.length).find(x=>body.includes(x));
+            if(alias)matched.push({asset,alias});
+        }
+        const hasPlural=/(?:两只|两人|两名|多人|众人|他们|她们|一群)/.test(body);
+        const actionLike=/(爬起|背驮|驮着|抖落|转头|竖耳|蓄势|蹬地|蹦|跑|奔跑|跨出|抽出|抽刀|挥|斜劈|贴住|带开|勾起|变形|前倾|失衡|掠过|坠落|消失|探头|站稳|走出|拦住|伸手|抬起|落地|跳起)/.test(body);
+        const inferredCharacters=!matched.some(x=>x.asset.character)&&!hasPlural&&actionLike?activeCharacters:[];
+        const carriedProps=[];
+        if(!hasPlural&&actionLike&&(matched.some(x=>x.asset.character)||inferredCharacters.length)){
+            for(const x of activeProps)if(!matched.some(m=>m.asset.index===x.index))carriedProps.push(x);
+        }
+        const chosen=[...new Map([...matched,...inferredCharacters.map(asset=>({asset,alias:''})),...carriedProps.map(asset=>({asset,alias:''}))].map(x=>[x.asset.index,x])).values()].sort((x,y)=>x.asset.index-y.asset.index);
+        const placed=new Set();
+        for(const item of chosen.filter(x=>x.alias).sort((x,y)=>body.indexOf(y.alias)-body.indexOf(x.alias))){
+            const pos=body.indexOf(item.alias);
+            if(pos>=0){
+                const before=body.slice(0,pos),after=body.slice(pos+item.alias.length);
+                const tag='@图片'+item.asset.index;
+                if(!before.slice(-24).includes(tag)){
+                    body=before+(before&&!/\s$/.test(before)?' ':'')+tag+' '+(item.asset.canonical||item.alias)+after;
+                }
+                placed.add(item.asset.index);
+            }
+        }
+        const prefix=[];
+        for(const n of explicit)if(!placed.has(n))prefix.push('@图片'+n);
+        for(const item of chosen)if(!item.alias&&!carriedProps.some(x=>x.index===item.asset.index)){
+            if(!placed.has(item.asset.index)&&!explicit.includes(item.asset.index)){
+                prefix.push('@图片'+item.asset.index+(item.asset.canonical?' '+item.asset.canonical:''));
+                placed.add(item.asset.index);
+            }
+        }
+        if(prefix.length)body=prefix.join(' ')+' '+body;
+        if(carriedProps.length){
+            body+='，背驮 '+carriedProps.map(x=>'@图片'+x.index+' '+x.canonical).join('、')+' 保持一致';
+        }
+        out.push(body);
+        const currentChars=chosen.filter(x=>x.asset.character);
+        const currentProps=chosen.filter(x=>x.asset.prop);
+        if(currentChars.length)activeCharacters=currentChars.map(x=>x.asset);
+        if(currentProps.length)activeProps=currentProps.map(x=>x.asset);
+    }
+    return out;
+}
 function boardRefs(node,row){
     const assets=boardAssetMap(node),refs=[],missing=[];
     for(const id of row.referenceIds||[]){
@@ -1026,34 +1175,41 @@ function boardRefs(node,row){
     }
     return {refs,missing};
 }
-// 宫格图通用提示词 + 本镜内容（不在界面上显示）。
+// 宫格图通用提示词 + 本镜内容；页面预览与实际生成共用 composeBoardPrompt。
 function composeBoardPrompt(node,row,refs,style){
     const cell=node.cellRatio||'16:9';
     const {rows,cols,sheet,n}=boardLayoutOf(row.grid,cell);
     const beatsSrc=splitSubshots(row.prompt);
-    let beats=beatsSrc.length?beatsSrc:splitShotMoments(row.prompt||row.nl||row.action);
+    // 只有用户明确提供 [Shot N] 子镜结构时才按子镜解析；普通自然语言统一走动作阶段拆解。
+    const hasExplicitShots=/\[Shot\s*\d+\]/i.test(String(row.prompt||''));
+    // 用户编辑过故事板正文后，以编辑框里的完整文本为准；避免旧的 action 摘要覆盖新提示词。
+    const promptEdited=String(row.prompt||'').trim()!==String(row.nl||'').trim();
+    const beats=hasExplicitShots&&beatsSrc.length?beatsSrc:splitStoryboardMoments(row.prompt,promptEdited?'':row.action,row);
+    if(!beats.length)throw new Error('没有提取到可用的可见动作阶段；请补充分镜正文或动作描述。');
     const cells=fitBeats(beats,n);
+    const referencedCells=storyboardCellReferences(cells,refs);
     const styleText=style==='color'
-        ?`彩色电影分镜：写实电影感的厚涂质感，接近电影前期的概念关键帧；光源方向明确、明暗对比清晰，色彩只用来交代氛围、时间和主体关系，不要卡通化。${node.colorRules?'本片色彩规则：'+shortText(node.colorRules,220)+'。':''}`
+        ?'彩色电影分镜：写实电影感的厚涂质感，接近电影前期的概念关键帧；光源方向明确、明暗对比清晰，色彩只用来交代氛围、时间和主体关系，不要卡通化。'+(node.colorRules?'本片色彩规则：'+shortText(node.colorRules,220)+'。':'')
         :'单色纯线稿分镜：纯二维黑色墨线勾勒，白色背景，只保留轮廓线、结构线、透视线和少量动作线；线条干净明确，必要时用线宽变化区分前后关系。禁止任何彩色、灰色、灰阶、渐变、阴影、明暗排线、黑色填充块、材质纹理、体积渲染、光效、烟雾质感、照片感、厚涂和上色；不要用灰色或黑色块面表现明暗和体积。雨、浪花、烟尘、火焰、能量光只用少量黑色线条或留白符号示意；重点画清楚构图、景别、透视和动作，细节点到为止。';
-    const refText=refs.length?'人物、主体、道具和场景的外观以参考图为准（按传入顺序）：'+refs.map((r,i)=>`参考图${i+1}＝${r.name}${r.assetName?'「'+shortText(r.assetName,24)+'」':''}`).join('；')+'。':'';
-    const info=[row.scene&&`场景：${shortText(row.scene,160)}`,row.camera&&`机位与景别：${shortText(row.camera,160)}`,row.continuity&&`起止状态：${shortText(row.continuity,120)}`].filter(Boolean).join('；');
-    const title=`「${row.id}${row.title?' '+row.title:''}」`;
+    const refText=refs.length?'人物、主体、道具和场景的外观以参考图为准（按传入顺序）：'+refs.map((r,i)=>'参考图'+(i+1)+'＝'+r.name+(r.assetName?'「'+shortText(r.assetName,24)+'」':'')).join('；')+'。逐格内容中的 @图片N 表示该格直接使用对应参考图；参考图只用于保持人物、道具或场景外观，不继承参考图原始景别、姿态和构图。':'';
+    const info=[row.scene&&'场景：'+shortText(row.scene,160),row.camera&&'机位与景别：'+shortText(row.camera,160),row.continuity&&'起止状态：'+shortText(row.continuity,120)].filter(Boolean).join('；');
+    const title='「'+row.id+(row.title?' '+row.title:'')+'」';
     const head=n===1
-        ?[`【任务】为影视镜头${title}画一张单幅关键帧分镜图（不分格、不加格号），用于开拍前核对机位、构图与动作。`,
-          `【版式】画幅 ${cell}，画面里不要出现任何文字、字幕、对白框、logo 或水印。`]
-        :[`【任务】为影视镜头${title}画一张 ${n} 宫格分镜故事板（Storyboard Panel Sheet），用于开拍前核对机位、构图与动作调度。`,
-          `【版式】整张拼图画幅 ${sheet}，按 ${rows} 行 × ${cols} 列均匀排成 ${n} 个等大的分镜格，每格画幅 ${cell}；格与格之间用细白缝分隔，四周留窄白边。每格左上角用小号数字标注格号「1」至「${n}」，阅读顺序从左到右、从上到下。除格号外不要出现任何文字、字幕、对白框、logo 或水印。`];
-    const parts=[...head,`【画风】${styleText}`,
-        n===1?`【一致性】${refText||'人物与场景造型统一、比例准确。'}`
-             :`【一致性】这 ${n} 格是同一个镜头里按时间先后排列的关键瞬间：每格必须呈现不同的动作阶段或可见状态变化，不得重复同一姿势、同一瞬间或近似构图；同一人物或主体在每一格里的外形、比例、服装和道具保持一致，场景空间与光源方向连贯，镜头轴线不跳。${refText}`,
-        info&&`【镜头信息】${info}。`].filter(Boolean);
+        ?['【任务】为影视镜头'+title+'画一张单幅关键帧分镜图（不分格、不加格号），用于开拍前核对机位、构图与动作。',
+          '【版式】画幅 '+cell+'，画面里不要出现任何文字、字幕、对白框、logo 或水印。']
+        :['【任务】为影视镜头'+title+'画一张 '+n+' 宫格分镜故事板（Storyboard Panel Sheet），用于开拍前核对机位、构图与动作调度。',
+          '【版式】整张拼图画幅 '+sheet+'，按 '+rows+' 行 × '+cols+' 列均匀排成 '+n+' 个等大的分镜格，每格画幅 '+cell+'；格与格之间用细白缝分隔，四周留窄白边。每格左上角用小号数字标注格号「1」至「'+n+'」，阅读顺序从左到右、从上到下。除格号外不要出现任何文字、字幕、对白框、logo 或水印。'];
+    const parts=[...head,'【画风】'+styleText,
+        n===1?'【一致性】'+(refText||'人物与场景造型统一、比例准确。')
+             :'【一致性】这 '+n+' 格是同一个镜头里按时间先后排列的关键瞬间：同一人物或主体在每一格里的外形、比例、服装和道具保持一致，场景空间与光源方向连贯，镜头轴线不跳。'+refText,
+        info&&'【镜头信息】'+info+'。'].filter(Boolean);
     const fixed=parts.join('\n').length+40;
     const per=Math.max(50,Math.floor((BOARD_PROMPT_LIMIT-fixed)/n)-14);
     parts.push(n===1?'【画面内容】'+shortText(cells.join('；'),per)
-        :'【逐格内容】\n'+cells.map((c,i)=>`格 ${i+1}（${cellLabel(i,rows,cols)}）：${shortText(c,per)}`).join('\n'));
-    return {prompt:parts.join('\n').slice(0,BOARD_PROMPT_LIMIT),sheet,rows,cols,n};
+        :'【逐格内容】\n'+referencedCells.map((c,i)=>'格 '+(i+1)+'（'+cellLabel(i,rows,cols)+'）：'+shortText(c,per)).join('\n'));
+    return {prompt:parts.join('\n').slice(0,BOARD_PROMPT_LIMIT),sheet,rows,cols,n,cells:referencedCells};
 }
+
 function boardEffective(node,row){
     const o=row?.override||{},b=node.batch||{};
     return {model:o.model||b.model||'',style:o.style||b.style||'mono',resolution:o.resolution||b.resolution||'2k',quality:o.quality||b.quality||'auto',telaMP:o.telaMP??b.telaMP??4,telaLora:o.telaLora??b.telaLora??'',telaLoraStrength:o.telaLoraStrength??b.telaLoraStrength??1};
@@ -1093,6 +1249,18 @@ async function boardExecute(node,row){
     // 记住每张图的版式和画风（重新挑选历史图时，文件名跟着这张图走）。
     row.genMeta={...(row.genMeta||{}),[latest.url]:{grid:key,style:e.style}};
 }
+function boardPreviewContent(node,row){
+    try{
+        const e=boardEffective(node,row),{refs,missing}=boardRefs(node,row);
+        const built=composeBoardPrompt(node,row,refs,e.style);
+        const cells=built.cells||[];
+        const missingHtml=missing.length?'<div class="pk-file err">以下参考资产尚未定稿，本次生成不会带入：'+esc(missing.join('、'))+'</div>':'';
+        const beatHtml='<div class="pk-note">逐格拆解 · '+cells.length+' / '+built.n+' 格</div><ol class="pk-board-beats">'+cells.map((x,i)=>'<li><b>格 '+(i+1)+'：</b>'+esc(x)+'</li>').join('')+'</ol>';
+        return missingHtml+beatHtml+'<div class="pk-note">最终发送给生图模型的完整提示词</div><textarea class="pk-board-prompt-text" readonly spellcheck="false" aria-label="最终发送给生图模型的完整提示词" style="display:block;width:100%;min-height:240px;max-height:60vh;box-sizing:border-box;resize:vertical;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;cursor:text;pointer-events:auto">'+esc(built.prompt)+'</textarea><div class="pk-acts"><button type="button" data-pk="copy-board-prompt">复制完整提示词</button></div>';
+    }catch(err){
+        return '<div class="pk-file err">暂时无法拼接提示词：'+esc(err?.message||String(err))+'</div>';
+    }
+}
 function boardRowHtml(node,row){
     const b=busy(row),o=row.override||{};
     const key=layoutKey(row.grid,node.cellRatio);
@@ -1100,11 +1268,13 @@ function boardRowHtml(node,row){
     const gridSel=`<select data-pk-field="grid" title="本镜故事板的宫格版式（行×列）">${BOARD_LAYOUTS.map(l=>`<option value="${l.key}" ${l.key===key?'selected':''}>${layoutLabel(l.key)}</option>`).join('')}${key?'':'<option value="" selected>选择宫格版式</option>'}</select>`;
     const styleSel=`<span class="pk-board-style">${selectHtml('data-pk-row="style" aria-label="画风" title="选择画风"',SHOT_BOARD_STYLES,o.style||'',{follow:true,followLabel:'画风·批量跟随',label:x=>`画风·${x.label}`})}</span>`;
     const chosenMeta=row.genMeta?.[row.chosenUrl];
+    const boardPreview=boardPreviewContent(node,row);
     return `<div class="pk-row" data-row="${esc(row.id)}">
       <div class="pk-left"><div class="pk-head">${pickBox(node,row)}<span class="pk-idin pk-idfix" title="镜号（与分镜节点对应）">${esc(row.id)}</span><input class="pk-name" data-pk-field="title" value="${esc(row.title||'')}" placeholder="镜头标题" spellcheck="false">${gridSel}${styleSel}${refs}</div>
         <textarea class="pk-prompt" data-pk-field="prompt" spellcheck="false" aria-label="完整分镜提示词" placeholder="写这个镜头的完整分镜提示词，可直接修改">${esc(row.prompt||row.nl||row.action||'')}</textarea>
-        <div class="pk-dirty" ${row.fromPack&&packLinked(node)&&(row.prompt||'')!==(row.savedPrompt||'')?'':'hidden'}>已修改，还没保存到 HTML</div>
+        <div class="pk-dirty" ${row.fromPack&&packLinked(node)&&(row.prompt||'')!==(row.savedPrompt||'')?'':'hidden'}>已修改；重新载入会恢复制作包里的故事板提示词</div>
         <div class="pk-note">宫格图提示词由节点按上面的分镜内容自动拼写，${key?`本镜 ${layoutLabel(key)}（${boardLayoutOf(key,node.cellRatio).rows} 行 ${boardLayoutOf(key,node.cellRatio).cols} 列）`:'请先选宫格版式'}。</div>
+        <details class="pk-board-preview"><summary style="cursor:pointer;user-select:none">查看最终拼接提示词与逐格拆解</summary><div class="pk-board-preview-content" data-board-preview-content>${boardPreview}</div></details>
         ${row.refWarning?`<div class="pk-file err">${esc(row.refWarning)}</div>`:''}</div>
       <div class="pk-right">${boxHtml(row)}
         <div class="pk-set pk-board-set">
@@ -1131,7 +1301,7 @@ function boardBody(node){
     const actions=`${linkBar(node)}${fitToggle(node)}
         ${downstream(node,'pack-shots').length?'<button type="button" data-pk="sync-board" title="按连着的分镜节点补上新镜头、更新提示词（已生成的宫格图保留）">从分镜同步</button>':''}
         ${reloadButton(node)}
-        ${packLinked(node)?`<button type="button" data-pk="save-prompts" ${dirty?'':'disabled'} title="把修改过的分镜提示词写回制作包页面（prompt_zh，和分镜节点共用）">保存提示词到 HTML${dirty?`（${dirty}）`:''}</button>`:''}
+        ${packLinked(node)?'<span class="pk-note" title="故事板提示词只用于生图，不会覆盖 H3 视频提示词">故事板提示词独立于视频提示词</span>':''}
         ${pickButtons(node)}
         <button type="button" class="pk-primary pk-run" data-pk="${running?'stop':'run-all'}"><i data-lucide="${running?'square':'image'}" aria-hidden="true"></i><span>${running?(runs.get(node.id)?.stop?'正在收尾…':'停止排队'):runLabel(node,'一键生成宫格图')}</span></button>`;
     const noAssets=!upstream(node,'pack-assets').length?'<div class="pk-hint">提示：把资产节点连到故事板节点，宫格图会参考定稿的资产图（人物、机甲、场景外观更准）。</div>':'';
@@ -1143,10 +1313,11 @@ function boardBody(node){
 function boardRowFromShot(s,assetIds,cellRatio='16:9'){
     const id=String(s.id||'').trim();if(!id)return null;
     const refs=(Array.isArray(s.references)?s.references:(s.refs||[]).filter(r=>r.type==='asset').map(r=>r.id)).map(x=>String(x||'').trim()).filter(x=>x&&(!assetIds||assetIds.has(x)));
-    const prompt=String(s.prompt_zh||s.prompt||'');
+    const prompt=String(s.nl_prompt_zh||s.nl||s.boardPrompt||s.board_prompt_zh||'');
+    const boardBrief=String(s.board_prompt_zh||'');
     // 没有宫格数（或不是数字）时按子镜数估算：≤4 个子镜 4 宫格，依次往上，最多 9 宫格。
-    const grid=layoutKey(s.board_grid_count??s.gridCount,cellRatio)||layoutKey(Math.max(4,splitSubshots(prompt).length),cellRatio);
-    return {id,title:String(s.title||''),grid,prompt,nl:String(s.nl_prompt_zh||s.nl||''),camera:String(s.camera||''),scene:String(s.scene||''),action:String(s.action||''),continuity:String(s.continuity||''),
+    const grid=layoutKey(s.board_grid_count??s.gridCount,cellRatio)||layoutKey(Math.max(4,splitStoryboardMoments(prompt,s.action,s).length),cellRatio);
+    return {id,title:String(s.title||''),grid,prompt,nl:String(s.nl_prompt_zh||s.nl||''),boardBrief,camera:String(s.camera||''),scene:String(s.scene||''),action:String(s.action||''),continuity:String(s.continuity||''),
         referenceIds:[...new Set(refs)],kind:'board',override:null};
 }
 function creativeText(project){
@@ -1177,10 +1348,10 @@ async function createBoardForShots(shotsNode){
     if(shotsNode.pack)board.pack={...shotsNode.pack};
     for(const r of workRows(shotsNode)){
         const src=shotsById.get(r.id)||{};
-        const row=boardRowFromShot({...src,id:r.id,title:r.title||src.title,prompt_zh:r.prompt||src.prompt_zh,refs:r.refs,references:Array.isArray(src.references)?src.references:undefined,board_grid_count:src.board_grid_count??r.gridCount},assetIds,board.cellRatio);
+        const row=boardRowFromShot({...src,id:r.id,title:r.title||src.title,nl:r.boardPrompt||src.nl_prompt_zh||src.nl||'',action:r.boardAction||src.action||'',camera:r.boardCamera||src.camera||'',scene:r.boardScene||src.scene||'',continuity:r.boardContinuity||src.continuity||'',refs:r.refs,references:Array.isArray(src.references)?src.references:undefined,board_grid_count:src.board_grid_count??r.boardGridCount??r.gridCount},assetIds,board.cellRatio);
         if(!row)continue;
         // 页面原文：读到了制作包页面就用页面里的分镜提示词，否则用分镜节点记下的原文（用于判断「未保存的修改」）。
-        if(shotsNode.pack){row.fromPack=true;row.savedPrompt=src.id?String(src.prompt_zh||src.prompt||''):String(r.savedPrompt??r.prompt??'');}
+        if(shotsNode.pack){row.fromPack=true;row.savedPrompt=row.prompt;}
         const c=makeImageChild(board,row);row.childId=c.id;board.rows.push(row);
     }
     nodes.push(board);
@@ -1241,8 +1412,8 @@ function syncBoardFromShots(board){
     pushUndo();let added=0,updated=0;
     for(const r of workRows(shots)){
         const ex=rowById(board,r.id);
-        if(ex){if((ex.prompt||'')!==(r.prompt||'')||(ex.title||'')!==(r.title||'')){ex.prompt=r.prompt||'';ex.title=r.title||ex.title;updated++;}continue;}
-        const row=boardRowFromShot({id:r.id,title:r.title,prompt_zh:r.prompt,refs:r.refs,gridCount:r.gridCount},assetIds,board.cellRatio);
+        if(ex){const nextPrompt=r.boardPrompt||r.prompt||'';if((ex.prompt||'')!==nextPrompt||(ex.title||'')!==(r.title||'')){ex.prompt=nextPrompt;ex.title=r.title||ex.title;updated++;}continue;}
+        const row=boardRowFromShot({id:r.id,title:r.title,nl_prompt_zh:r.boardPrompt,prompt_zh:r.prompt,refs:r.refs,gridCount:r.gridCount},assetIds,board.cellRatio);
         if(!row)continue;const c=makeImageChild(board,row);row.childId=c.id;board.rows.push(row);added++;
     }
     const order=workRows(shots).map(r=>r.id);
@@ -1454,6 +1625,7 @@ async function runAll(node,requestedRows=null){
     }
 }
 async function savePrompts(node){
+    if(node.type==='pack-board'){toast('故事板提示词不会写入 prompt_zh，以免覆盖 H3 视频提示词');return;}
     const rows=dirtyRows(node);
     if(!rows.length){toast('没有修改过的提示词');return;}
     if(rows.some(r=>!String(r.prompt||'').trim())){toast('提示词不能为空');return;}
@@ -1558,8 +1730,9 @@ async function reloadShots(node,project,ctx){
         seen.add(id);
         const row=rowById(node,id);
         if(!row){const fresh=await shotRowFromPack(sh,project,ctx,{drama,catalog});if(fresh){node.rows.push(fresh);added++;try{await attachPackVideo(node,fresh,sh,ctx);}catch(_){}}continue;}
-        const before=JSON.stringify([row.title,row.seconds,row.speech,row.prompt,row.refs,row.transition,row.contextFrames,row.gridCount]);
+        const before=JSON.stringify([row.title,row.seconds,row.speech,row.prompt,row.boardPrompt,row.refs,row.transition,row.contextFrames,row.gridCount]);
         const prompt=packStr(sh.prompt_zh)||packStr(sh.prompt)||packStr(sh.prompt_en);
+        row.boardPrompt=packStr(sh.nl_prompt_zh)||packStr(sh.nl)||packStr(sh.board_prompt_zh)||row.boardPrompt||'';
         const frames=normFrames(sh.continuation_frames??project.continuation_frames);
         row.title=packStr(sh.title);
         row.seconds=Number(sh.seconds)||row.seconds||5;
@@ -1576,7 +1749,7 @@ async function reloadShots(node,project,ctx){
         row.contextFrames=frames==='0+0'?'':frames;
         if(layoutKey(sh.board_grid_count))row.gridCount=Number(sh.board_grid_count);
         let gotVideo=false;try{gotVideo=await attachPackVideo(node,row,sh,ctx);}catch(_){}
-        if(gotVideo||JSON.stringify([row.title,row.seconds,row.speech,row.prompt,row.refs,row.transition,row.contextFrames,row.gridCount])!==before)updated++;
+        if(gotVideo||JSON.stringify([row.title,row.seconds,row.speech,row.prompt,row.boardPrompt,row.refs,row.transition,row.contextFrames,row.gridCount])!==before)updated++;
     }
     return {updated,added,...syncPackRows(node,shots.map(x=>packStr(x.id)).filter(Boolean),seen)};
 }
@@ -1783,7 +1956,7 @@ function bind(el,node){
     // Only controls keep the mouse; every empty area of the node (title bar, gaps, row backgrounds) drags the node as usual.
     root.addEventListener('mousedown',e=>{
         const t=e.target;
-        if(t.closest('textarea,select,button,input,video,img,label,a,.pk-cand,[data-pk-view]')){e.stopPropagation();return;}
+        if(t.closest('textarea,select,button,input,video,img,label,a,.pk-cand,[data-pk-view],.pk-board-preview')){e.stopPropagation();return;}
         // A press on a list's own scrollbar scrolls it instead of dragging the node.
         if(t.classList?.contains('pk-list')){const r=t.getBoundingClientRect(),k=r.width/(t.offsetWidth||1);if(e.clientX>r.left+t.clientWidth*k)e.stopPropagation();}
     });
@@ -1825,6 +1998,9 @@ function bind(el,node){
     }
     root.addEventListener('click',e=>{
         const t=e.target;
+        // 故事板提示词折叠区是节点内部的交互控件，点击展开/收起或选中文本不能启动画布节点拖动。
+        // 预览区普通点击（如展开/收起、选中文本）不启动画布拖动；但允许复制按钮继续进入下方 data-pk 动作分发。
+        if(t.closest('.pk-board-preview')&&!t.closest('.pk-board-preview [data-pk]'))return e.stopPropagation();
         if(t.closest('textarea,select,input'))return e.stopPropagation();
         const view=t.closest('[data-pk-view]');
         if(view){e.stopPropagation();preview(view.dataset.pkView,view.dataset.kind);return;}
@@ -1867,6 +2043,7 @@ function bind(el,node){
             case 'link':linkFolder(node);break;
             case 'fit':node.fit=fitMode(node)==='expanded'?'collapsed':'expanded';delete node._fitH;render();break;
             case 'follow-all':pushUndo();(node.rows||[]).forEach(r=>{r.override=null;});render();scheduleSave();break;
+            case 'copy-board-prompt':if(row){try{const e=boardEffective(node,row),built=composeBoardPrompt(node,row,boardRefs(node,row).refs,e.style);const ta=document.createElement('textarea');ta.value=built.prompt;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.left='0';ta.style.top='0';ta.style.width='2px';ta.style.height='2px';ta.style.opacity='0.01';document.body.appendChild(ta);ta.focus();ta.select();ta.setSelectionRange(0,ta.value.length);let copied=false;try{copied=document.execCommand('copy');}catch(_){}ta.remove();if(copied){toast('已复制最终拼接提示词');}else if(navigator.clipboard?.writeText){navigator.clipboard.writeText(built.prompt).then(()=>toast('已复制最终拼接提示词')).catch(()=>toast('复制失败：浏览器未授予剪贴板权限，请手动选中下方提示词复制'));}else{toast('复制失败：浏览器不允许脚本访问剪贴板，请手动选中下方提示词复制');}}catch(err){toast(err.message||String(err));}}else{toast('未找到当前镜头，无法复制');}break;
             case 'run':if(row)runOne(node,row);break;
             case 'cancel-queued':if(row)cancelQueuedRow(node,row);break;
             case 'cancel':if(row){const c=childOf(row);if(c)cancelSmartNodeWaiting(c);if(!busy(row)){row.queued=false;row.error='';}render();}break;
@@ -1943,14 +2120,18 @@ function bind(el,node){
     });
     root.addEventListener('input',e=>{
         const t=e.target;
-        if(t.dataset.pkField!=='prompt')return;
+        if(!['prompt','title'].includes(t.dataset.pkField))return;
         const rowEl=t.closest('[data-row]'),row=rowById(node,rowEl?.dataset.row);
         if(!row)return;
-        row.prompt=t.value;
-        const c=childOf(row);if(c&&!isH3Child(c)){c.promptDraftText=t.value;c.promptDraftHtml=escapeHtml(t.value);}
-        const d=rowEl.querySelector('.pk-dirty');if(d)d.hidden=!(row.fromPack&&packLinked(node)&&(row.prompt||'')!==(row.savedPrompt||''));
-        const n=dirtyRows(node).length,save=root.querySelector('[data-pk="save-prompts"]');
-        if(save){save.disabled=!n;save.textContent='保存提示词到 HTML'+(n?`（${n}）`:'');}
+        if(t.dataset.pkField==='prompt'){
+            row.prompt=t.value;
+            const c=childOf(row);if(c&&!isH3Child(c)){c.promptDraftText=t.value;c.promptDraftHtml=escapeHtml(t.value);}
+            const d=rowEl.querySelector('.pk-dirty');if(d)d.hidden=!(row.fromPack&&packLinked(node)&&(row.prompt||'')!==(row.savedPrompt||''));
+            const n=dirtyRows(node).length,save=root.querySelector('[data-pk="save-prompts"]');
+            if(save){save.disabled=!n;save.textContent='保存提示词到 HTML'+(n?`（${n}）`:'');}
+        }else row.title=t.value;
+        const preview=rowEl.querySelector('[data-board-preview-content]');
+        if(preview)preview.innerHTML=boardPreviewContent(node,row);
         scheduleSave();
     });
 }
@@ -2480,7 +2661,7 @@ async function shotRowFromPack(s,project,{find,urlFor},{drama,catalog}){
     const prompt=str(s.prompt_zh)||str(s.prompt)||str(s.prompt_en);
     const frames=normFrames(s.continuation_frames??project.continuation_frames);
     const transition=frames==='0+0'?'cut':normTransition(s.transition??project.transition);
-    return {id,title:str(s.title),seconds:Number(s.seconds)||5,speech:str(s.speech)||(drama?str(s.sound_prompt):''),refs,prompt,savedPrompt:prompt,override:null,kind:'shot',fromPack:true,
+    return {id,title:str(s.title),seconds:Number(s.seconds)||5,speech:str(s.speech)||(drama?str(s.sound_prompt):''),refs,prompt,boardPrompt:str(s.nl_prompt_zh)||str(s.nl)||str(s.board_prompt_zh),boardAction:str(s.action),boardCamera:str(s.camera),boardScene:str(s.scene),boardContinuity:str(s.continuity),boardGridCount:Number(s.board_grid_count)||0,savedPrompt:prompt,override:null,kind:'shot',fromPack:true,
         transition,contextFrames:frames==='0+0'?'':frames,...(layoutKey(s.board_grid_count)?{gridCount:Number(s.board_grid_count)}:{})};
 }
 async function buildNodesFromProject({project,root,title,pack,find,urlFor,uploadImage,str,x0,y0,created,drama,extra,sharedAssetNode,quiet}){
