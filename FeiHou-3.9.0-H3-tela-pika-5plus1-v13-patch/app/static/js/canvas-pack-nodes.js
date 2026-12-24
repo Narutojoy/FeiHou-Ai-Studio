@@ -903,6 +903,8 @@ async function shotExecute(node,row){
     if(!prompt)throw new Error('提示词是空的');
     const {refs,problems}=shotRefs(node,row);
     if(problems.length)throw new Error(problems[0]);
+    const voiceRefsEnabled=isH3Engine(eff.engine)||isTelaKey(eff.engine);
+    const generationRefs=voiceRefsEnabled?refs:refs.filter(r=>!r.voiceAssetId);
     // 用故事板引导构图：本镜的宫格图追加为最后一张参考图，提示词末尾按 H3 / 自然语言格式说明它的用途。
     const bm=shotBoardMedia(node,row);
     if(bm.problem)throw new Error(bm.problem);
@@ -913,10 +915,10 @@ async function shotExecute(node,row){
         prompt+=boardPromptSuffix(isH3Engine(eff.engine),imgCount+1,bm.media.boardGrid);
     }
     const seconds=Math.max(0.5,Math.min(30,Number(row.seconds)||5));
-    const visual=refs.filter(r=>['image','video'].includes(mediaKindForItem(r)));
-    const audio=refs.filter(r=>mediaKindForItem(r)==='audio');
-    if(audio.length>3)throw new Error(`本镜头有 ${audio.length} 段参考音频，H3 最多支持 3 段；请减少本镜头绑定的角色音色或手动音频参考`);
-    prompt=applyAssetVoicePrompt(prompt,visual,audio);
+    const visual=generationRefs.filter(r=>['image','video'].includes(mediaKindForItem(r)));
+    const audio=generationRefs.filter(r=>mediaKindForItem(r)==='audio');
+    if(voiceRefsEnabled&&audio.length>3)throw new Error(`本镜头有 ${audio.length} 段参考音频，H3 最多支持 3 段；请减少本镜头绑定的角色音色或手动音频参考`);
+    if(voiceRefsEnabled)prompt=applyAssetVoicePrompt(prompt,visual,audio);
     row.error='';row.pinned=false;row.queued=false;
     if(isH3Engine(eff.engine)){
         if(audio.length&&!visual.length)throw new Error('参考音频需要至少一张参考图或视频；或去掉音频走文生视频');
@@ -962,7 +964,7 @@ async function shotExecute(node,row){
     c.pending=1;c.running=true;c.runStartedAt=nowMs();delete c.runFinishedAt;c.runTimerHidden=false;
     render();
     try{
-        const result=await generateUrlsForCurrentSettings(c,prompt,refs,rs);
+        const result=await generateUrlsForCurrentSettings(c,prompt,generationRefs,rs);
         if(!result.urls?.length)throw new Error('视频模型没有返回视频');
         const adds=result.urls.map((item,i)=>{const url=typeof item==='string'?item:item?.url||'';return {...(typeof item==='object'?item:{}),url,name:`${row.id}-${i+1}.mp4`,kind:'video',generatedResult:true};}).filter(x=>x.url);
         replaceOutputsToNodeWithHistory(c,adds,'video',null,{skipShift:true});
