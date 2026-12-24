@@ -327,7 +327,7 @@ function assetImages(shotsNode){
         for(const r of an.rows||[]){
             const c=childOf(r);
             const img=r.kind==='locked'?c?.images?.[0]:chosenMedia(r);
-            const voiceAudio=r.voiceAudio?.url?{...r.voiceAudio,kind:'audio'}:null;
+            const voiceAudio=r.voiceAudio?.url?{...r.voiceAudio,kind:'audio',voiceMode:r.voiceAudio.voiceMode==='fully_copy'?'fully_copy':'reference'}:null;
             if(!map.has(r.id))map.set(r.id,img?.url?{img,row:r,node:an,voiceAudio}:{row:r,node:an,voiceAudio,missing:true});
         }
     }
@@ -549,7 +549,8 @@ function assetRunSettings(node,row){
 }
 function assetVoiceHtml(row){
     const audio=row.voiceAudio?.url?row.voiceAudio:null;
-    return '<div class="pk-use pk-voice-ref">♪ 角色音色：'+(audio?esc(audio.name||'已绑定参考音频'):'未绑定')+' <button type="button" class="pk-mini" data-pk="voice-upload" title="'+(audio?'更换角色参考音频':'绑定角色参考音频')+'">'+(audio?'更换音频':'＋ 绑定音频')+'</button>'+(audio?'<button type="button" class="pk-mini" data-pk="voice-clear" title="解除角色音色绑定">移除</button>':'')+'</div>';
+    const mode=audio?.voiceMode==='fully_copy'?'fully_copy':'reference';
+    return '<div class="pk-use pk-voice-ref">♪ 角色音频：'+(audio?esc(audio.name||'已绑定音频'):'未绑定')+' <button type="button" class="pk-mini" data-pk="voice-upload" title="'+(audio?'更换音频':'绑定音频')+'">'+(audio?'更换音频':'＋ 绑定音频')+'</button>'+(audio?'<label class="pk-voice-mode">模式 <select data-pk-field="voiceMode" title="选择 H3 对这段音频的使用方式"><option value="reference" '+(mode==='reference'?'selected':'')+'>参考音频（只参考音色）</option><option value="fully_copy" '+(mode==='fully_copy'?'selected':'')+'>固定音频（完整复用原录音）</option></select></label><button type="button" class="pk-mini" data-pk="voice-clear" title="解除音频绑定">移除</button>':'')+'</div>';
 }
 function assetRowHtml(node,row){
     const del=`<button type="button" class="pk-x" data-pk="del-row" title="删除这一条">×</button>`;
@@ -867,7 +868,7 @@ function shotChild(node,row,engine){
     row.childId=c.id;
     return c;
 }
-/* 仅把资产节点绑定的角色音色写入 H3 六段提示词；不读取或修改故事板。 */
+/* 仅把资产节点绑定的角色音频模式写入 H3 六段提示词；不读取或修改故事板。 */
 function applyAssetVoicePrompt(prompt,visual,audio){
     const images=visual.filter(r=>mediaKindForItem(r)==='image');
     const bindings=[],seen=new Set();
@@ -881,28 +882,40 @@ function applyAssetVoicePrompt(prompt,visual,audio){
         const subjectMatch=String(prompt).match(new RegExp(`<Subject\\s*(\\d+)>[^\\n]*<Picture\\s*${imageIndex}>`,'i'));
         const speaker=subjectMatch?`<Subject ${subjectMatch[1]}>`:`the character shown in <Picture ${imageIndex}>`;
         const speakerId=`S${bindings.length+1}`;
-        bindings.push({imageIndex,audioIndex,speaker,speakerId});
+        bindings.push({imageIndex,audioIndex,speaker,speakerId,voiceMode:ref.voiceMode==='fully_copy'?'fully_copy':'reference'});
     }
     if(!bindings.length)return prompt;
     let out=String(prompt||'');
-    out=out.split('\n').filter(line=>!/^Voice identity binding \(asset audio\):/i.test(line)&&!/^<Audio\s*\d+>.*asset-bound voice timbre/i.test(line)).join('\n');
-    const subjectLines=bindings.map(b=>`Voice identity binding (asset audio): ${b.speaker} (${b.speakerId}) uses <Audio ${b.audioIndex}> as its voice-timbre reference; reference only, do not copy the recording's words.`);
-    const retentionLines=bindings.map(b=>`<Audio ${b.audioIndex}> (throughout [Shot 1]): asset-bound voice timbre reference for ${b.speaker} (${b.speakerId}); use reference, not fully_copy.`);
+    out=out.split('\\n').filter(line=>!/^Voice identity binding \\(asset audio\\):/i.test(line)&&!/^<Audio\\s*\\d+>.*(?:asset-bound voice|fully_copy - reuse the complete source)/i.test(line)).join('\\n');
+    const subjectLines=bindings.map(b=>b.voiceMode==='fully_copy'
+        ? `<Audio ${b.audioIndex}> is the original recording bound to ${b.speaker}; reuse the supplied audio signal in full, including its original spoken content.`
+        : `Voice identity binding (asset audio): ${b.speaker} (${b.speakerId}) uses <Audio ${b.audioIndex}> as its voice-timbre reference; generate new dialogue and do not copy the recording's words.`);
+    const retentionLines=bindings.map(b=>b.voiceMode==='fully_copy'
+        ? `<Audio ${b.audioIndex}> (throughout [Shot 1]): fully_copy - reuse the complete source recording as the target video's audio, preserving its original content and timing.`
+        : `<Audio ${b.audioIndex}> (throughout [Shot 1]): reference - use as the voice-timbre reference for ${b.speaker} (${b.speakerId}); generate new dialogue without copying the source recording.`);
     const insertBefore=(text,section,lines)=>{
-        const re=new RegExp(`(\n\\s*${section}\\s*[:：])`,'i');
-        return re.test(text)?text.replace(re,`\n${lines.join('\n')}\n$1`):text+`\n${lines.join('\n')}`;
+        const re=new RegExp(`(\\n\\s*${section}\\s*[:：])`,'i');
+        return re.test(text)?text.replace(re,`\\n${lines.join('\\n')}\\n$1`):text+`\\n${lines.join('\\n')}`;
     };
     out=insertBefore(out,'summary',subjectLines);
     out=insertBefore(out,'detailed_description',retentionLines);
-    // 在画面描述中给对应角色补稳定的说话人 ID，便于 H3 把对白与 Audio 音色绑定。
-    const detailAt=out.search(/\n\s*detailed_description\s*[:：]/i);
+    if(bindings.some(b=>b.voiceMode==='fully_copy')){
+        out=out.replace(/(summary\\s*[:：]\\s*\\n?)(\\s*)\\[([^\\]]*)\\]/i,(m,head,space,tags)=>{
+            const parts=tags.split(/\\s*\\+\\s*/).map(x=>x.trim());
+            if(!parts.includes('audio reuse'))parts.push('audio reuse');
+            return head+space+'['+parts.join(' + ')+']';
+        });
+    }
+    // 只有参考音色模式才需要将新生成对白绑定到说话人 ID。
+    const detailAt=out.search(/\\n\\s*detailed_description\\s*[:：]/i);
     if(detailAt>=0){
         const tail=out.slice(detailAt+1);
-        const nextSection=tail.search(/\n\s*(?:overall_soundscape|non_diegetic_music)\s*[:：]/i);
+        const nextSection=tail.search(/\\n\\s*(?:overall_soundscape|non_diegetic_music)\\s*[:：]/i);
         const detailEnd=nextSection>=0?detailAt+1+nextSection:out.length;
         let detail=out.slice(detailAt,detailEnd);
         for(const b of bindings){
-            const m=String(b.speaker).match(/<Subject\s*(\d+)>/i);
+            if(b.voiceMode==='fully_copy')continue;
+            const m=String(b.speaker).match(/<Subject\\s*(\\d+)>/i);
             if(!m)continue;
             detail=detail.replace(new RegExp(`(<Subject\\s*${m[1]}>)(?!\\s*\\(${b.speakerId}\\))`,'g'),`$1 (${b.speakerId})`);
         }
@@ -2108,7 +2121,7 @@ function bind(el,node){
             case 'up':if(row)moveRow(node,row,-1);break;
             case 'down':if(row)moveRow(node,row,1);break;
             case 'replace-image':if(row)uploadAssetImage(node,row);break;
-            case 'voice-upload':if(row)(async()=>{const files=await pickFiles('audio/*');if(!files.length)return;try{const [u]=await uploadFiles(files);if(!u?.url)throw new Error('音色参考音频上传失败');pushUndo();row.voiceAudio={...u,name:files[0].name||u.name||'角色音色参考',kind:'audio'};render();scheduleSave();toast(`已绑定 ${row.name||row.id} 的角色音色`);}catch(err){toast(err.message||String(err));}})();break;
+            case 'voice-upload':if(row)(async()=>{const files=await pickFiles('audio/*');if(!files.length)return;try{const [u]=await uploadFiles(files);if(!u?.url)throw new Error('音色参考音频上传失败');pushUndo();row.voiceAudio={...u,name:files[0].name||u.name||'角色音频',kind:'audio',voiceMode:row.voiceAudio?.voiceMode==='fully_copy'?'fully_copy':'reference'};render();scheduleSave();toast(`已绑定 ${row.name||row.id} 的角色音色`);}catch(err){toast(err.message||String(err));}})();break;
             case 'voice-clear':if(row){pushUndo();delete row.voiceAudio;render();scheduleSave();toast('已解除角色音色绑定');}break;
             case 'replace-video':if(row)uploadShotVideo(node,row);break;
             case 'del-cand':if(row)removeCandidate(node,row,btn.dataset.url);break;
@@ -2167,6 +2180,7 @@ function bind(el,node){
         if(t.dataset.pkField&&row){
             const f=t.dataset.pkField;
             if(f==='id'){renameRow(node,row,t.value);render();scheduleSave();return;}
+            if(f==='voiceMode'&&row.voiceAudio){row.voiceAudio={...row.voiceAudio,voiceMode:t.value==='fully_copy'?'fully_copy':'reference'};render();scheduleSave();return;}
             if(f==='name'||f==='title'){row[f]=t.value;scheduleSave();return;}
             if(f==='seconds'){row.seconds=Math.max(0.5,Math.min(30,Number(t.value)||5));render();scheduleSave();return;}
             if(f==='refs'){row.referenceIds=[...new Set(t.value.split(/[\s,，、]+/).map(s=>s.trim()).filter(Boolean))].filter(x=>x!==row.id);
