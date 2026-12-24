@@ -10,8 +10,36 @@ const H3_RES=['360P','416P','480P','540P','640P','720P','768P','832P','928P','10
 const H3_RATIOS=['16:9','9:16','1:1','4:3','3:4','3:2','2:3','21:9'];
 const API_RES=['','480p','720p','1080p'];
 // H3-tela 本地模型目录：制作包节点直接调用现有 durable generation 通道，不经过 ComfyUI。
-let packTelaConfig=null, packTelaConfigPromise=null;
-function loadPackTelaConfig(){if(packTelaConfig)return Promise.resolve(packTelaConfig);if(packTelaConfigPromise)return packTelaConfigPromise;packTelaConfigPromise=fetch('/api/tela/canvas/config',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('H3-tela Studio 未连接');return r.json();}).then(d=>{if(d.ok===false)throw new Error(d.detail||d.error||'H3-tela Studio 未连接');packTelaConfig=d;window.dispatchEvent(new Event('feihou-pack-models-updated'));return d;}).catch(()=>null).finally(()=>{packTelaConfigPromise=null;});return packTelaConfigPromise;}
+let packTelaConfig=null, packTelaConfigPromise=null, packTelaConfigRetryTimer=null, packTelaConfigRetries=0;
+function loadPackTelaConfig(force=false){
+    if(packTelaConfig&&!force)return Promise.resolve(packTelaConfig);
+    if(packTelaConfigPromise)return packTelaConfigPromise;
+    packTelaConfigPromise=fetch('/api/tela/canvas/config',{cache:'no-store'}).then(r=>{
+        if(!r.ok)throw new Error('H3-tela Studio 未连接');
+        return r.json();
+    }).then(d=>{
+        if(!d||d.ok===false)throw new Error(d?.detail||d?.error||'H3-tela Studio 未连接');
+        packTelaConfig=d;
+        packTelaConfigRetries=0;
+        if(packTelaConfigRetryTimer){clearTimeout(packTelaConfigRetryTimer);packTelaConfigRetryTimer=null;}
+        window.dispatchEvent(new Event('feihou-pack-models-updated'));
+        return d;
+    }).catch(()=>{
+        packTelaConfig=null;
+        // Studio 可能在画布页面打开后才启动；首次失败不能永久缓存成“没有模型”。
+        if(packTelaConfigRetries<5&&!packTelaConfigRetryTimer){
+            packTelaConfigRetries++;
+            packTelaConfigRetryTimer=setTimeout(()=>{
+                packTelaConfigRetryTimer=null;
+                loadPackTelaConfig(true);
+            },2000);
+        }
+        return null;
+    }).finally(()=>{packTelaConfigPromise=null;});
+    return packTelaConfigPromise;
+}
+window.addEventListener('focus',()=>{if(!packTelaConfig)loadPackTelaConfig(true);});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!packTelaConfig)loadPackTelaConfig(true);});
 const telaItems=kind=>(packTelaConfig?.checkpoints||[]).filter(x=>{if(!x||!x.path||x.bad)return false;const v=String(x.name||'')+' '+String(x.path||'');return kind==='image'?/(image_pruned|h3[-_]image)/i.test(v):/(ref2va_pruned_int8|ref2va|fl2va_pruned_int8|fl2va)/i.test(v);}).map(x=>{const v=String(x.name||'')+' '+String(x.path||'');const family=kind==='image'?'H3 Image（图片生成）':(/(ref2va_pruned_int8|ref2va)/i.test(v)?'Ref2VA（全能参考）':'FL2VA（首尾帧）');return {key:'tela::'+x.path,provider:'tela',name:x.path,label:'H3-tela · '+family+' · '+(x.name||x.path.split(/[\\/]/).pop()),rank:0};});
 const isTelaKey=k=>String(k||'').startsWith('tela::');
 const telaPath=k=>isTelaKey(k)?String(k).slice(6):'';
