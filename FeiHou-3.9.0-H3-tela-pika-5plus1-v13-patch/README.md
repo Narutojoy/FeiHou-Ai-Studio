@@ -42,3 +42,19 @@
 - MP4 请求已由用户在 Windows Network 面板确认返回 `200 video/mp4`，并可在新标签页直接播放。
 - 新增桥接脚本已做 JavaScript 语法检查；HTML 中已将其放在 `durable-canvas.js` 之后加载。
 - Windows 端到端画布显示仍待用户实测。
+
+
+## v13 运行时模型诊断补丁（latent 5+1 检测）
+
+本次增量修复用于定位「Studio 能看到并使用放大模型，但 FeiHou 分镜节点检测不到」的问题。
+
+新增：
+- 分镜节点的「查看连接诊断」展开区：显示 FeiHou 适配层版本、Studio 版本/端口/程序目录、模型目录、接口返回字段、latent 模型数量与文件路径。
+- 更新 `app/tela_addon.py`，由本地适配层把 Studio 实际连接信息及 `/api/config` 的模型清单摘要传给画布。
+- 请求失败时显示 HTTP 状态或后端错误，不再静默吞掉错误。
+
+**本次只需替换两个文件：**
+1. `app/tela_addon.py`
+2. `app/static/js/canvas-pack-nodes.js`
+
+备份后按原路径覆盖，重启 FeiHou，再打开分镜节点，展开「查看连接诊断」。本补丁不修改 H3-tela Studio、Tela 0.5.25、模型文件或生成参数，也不绕过 Pika 5+1 的模型检测条件。
